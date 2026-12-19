@@ -1,0 +1,8 @@
+/build/
+/tmp/
+*.mesh
+*.state
+*.png.part.*
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,200 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace mfr {
+namespace fs = std::filesystem;
+using Error = std::runtime_error;
+using Vec = std::array<float, 4>;
+
+// The layout also serves as the Metal buffer ABI. Avoid packed float3 or bool.
+struct Vertex {
+    Vec p, n;
+};
+struct Object {
+    std::array<Vec, 3> transform, normal;
+    Vec albedo, surface;
+};
+struct Lens {
+    Vec position, right, up, back;
+};
+struct Camera {
+    Lens lens;
+    uint32_t width, height, samples, pass;
+    Vec gate;
+};
+static_assert(sizeof(Vertex) == 32 && sizeof(Object) == 128 && sizeof(Lens) == 64);
+static_assert(sizeof(Camera) == 96 && offsetof(Camera, gate) == 80);
+struct Frame {
+    std::string key;
+    Lens lens;
+    std::vector<Object> objects;
+};
+struct Mesh {
+    std::vector<Vertex> vertices;
+    size_t required_objects = 0;
+};
+
+inline std::string stem(int frame) {
+    auto s = std::to_string(frame);
+    return std::string(s.size() < 4 ? 4 - s.size() : 0, '0') + s;
+}
+
+// Resolve only regular files within the chosen scene. Bound the size before
+// allocating, and use the same descriptor for the size check and the read.
+class Input {
+    int fd_;
+    fs::path path_;
+
+  public:
+    Input(const fs::path &path, bool missing_ok = false) : fd_(-1), path_(path) {
+        fd_ = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+        if (fd_ < 0 && !(missing_ok && errno == ENOENT))
+            throw Error("cannot open " + path.string());
+    }
+    Input(const Input &) = delete;
+    Input &operator=(const Input &) = delete;
+    ~Input() {
+        if (fd_ >= 0)
+            close(fd_);
+    }
+    bool present() const { return fd_ >= 0; }
+    size_t count(size_t header, size_t stride, size_t limit) const {
+        struct stat s{};
+        if (fstat(fd_, &s) || !S_ISREG(s.st_mode) || s.st_size <= off_t(header) ||
+            uint64_t(s.st_size) > limit || (size_t(s.st_size) - header) % stride)
+            throw Error("invalid size or file type: " + path_.string());
+        return (size_t(s.st_size) - header) / stride;
+    }
+    void read_all(void *ptr, size_t n) const {
+        auto p = static_cast<char *>(ptr);
+        while (n) {
+            ssize_t got = read(fd_, p, n);
+            if (got < 0 && errno == EINTR)
+                continue;
+            if (got <= 0)
+                throw Error("short read: " + path_.string());
+            p += got;
+            n -= size_t(got);
+        }
+    }
+};
+
+inline void validate(const Vec &v) {
+    for (float f : v)
+        if (!std::isfinite(f) || std::abs(f) > 1e7f)
+            throw Error("non-finite or out-of-range scene value");
+}
+inline float length2(const Vec &v) {
+    return v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+}
+inline std::optional<Frame> read_frame(const fs::path &dir, int index, bool optional = false) {
+    Input in(dir / (stem(index) + ".state"), optional);
+    if (!in.present())
+        return std::nullopt;
+    size_t count = in.count(96, sizeof(Object), 16u << 20);
+    char key[32];
+    in.read_all(key, sizeof key);
+    size_t length = strnlen(key, sizeof key);
+    if (length == 0 || length == sizeof key)
+        throw Error("expected a terminated mesh name");
+    Frame f;
+    f.key.assign(key, length);
+    for (char c : f.key)
+        if (!(('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') ||
+              c == '_' || c == '-'))
+            throw Error("invalid mesh name");
+    in.read_all(&f.lens, sizeof(Lens));
+    const auto &l = f.lens;
+    for (auto &v : {l.position, l.right, l.up, l.back})
+        validate(v);
+    if (l.position[3] <= 1e-5f || l.right[3] <= 1e-5f || l.up[3] <= 1e-5f ||
+        (l.back[3] != 0 && l.back[3] <= 1e-5f))
+        throw Error("invalid lens");
+    for (const auto &v : {l.right, l.up, l.back})
+        if (std::abs(length2(v) - 1) > 0.01f)
+            throw Error("invalid camera axes");
+    for (int i = 0; i < 3; ++i) {
+        int j = (i + 1) % 3, k = (i + 2) % 3;
+        if (std::abs(l.right[j] * l.up[k] - l.right[k] * l.up[j] - l.back[i]) > .01f)
+            throw Error("expected a right-handed camera basis");
+    }
+    f.objects.resize(count);
+    in.read_all(f.objects.data(), count * sizeof(Object));
+    for (auto &obj : f.objects) {
+        for (const auto &v : obj.transform)
+            validate(v);
+        for (const auto &v : obj.normal)
+            validate(v);
+        validate(obj.albedo);
+        validate(obj.surface);
+        auto unit = [](float x) { return x >= 0 && x <= 1; };
+        if (!unit(obj.albedo[3]) || !unit(obj.surface[0]) || !unit(obj.surface[1]) ||
+            obj.surface[2] < 0)
+            throw Error("invalid material");
+    }
+    return f;
+}
+
+inline Mesh read_mesh(const fs::path &dir, const Frame &frame) {
+    Input in(dir / (frame.key + ".mesh"));
+    size_t triangles = in.count(0, 3 * sizeof(Vertex), 512u << 20);
+    Mesh mesh;
+    mesh.vertices.resize(3 * triangles);
+    in.read_all(mesh.vertices.data(), mesh.vertices.size() * sizeof(Vertex));
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const auto &v = mesh.vertices[i];
+        validate(v.p);
+        validate(v.n);
+        const float id = v.p[3];
+        // This is used as a buffer index in both the pose and shading kernels.
+        if (id < 0 || id >= frame.objects.size() || id != std::trunc(id) ||
+            id != mesh.vertices[i - i % 3].p[3])
+            throw Error("bad triangle object index");
+        if (length2(v.n) < 1e-12f)
+            throw Error("zero vertex normal");
+        mesh.required_objects = std::max(mesh.required_objects, size_t(id) + 1);
+    }
+    return mesh;
+}
+
+inline Vec mix(const Vec &a, const Vec &b, float f) {
+    Vec v;
+    for (int i = 0; i < 4; ++i)
+        v[i] = a[i] * (1 - f) + b[i] * f;
+    return v;
+}
+inline Frame interpolate(const Frame &a, const Frame &b, float t) {
+    // Neighbors excludes cuts and topology changes. Materials and discrete
+    // aperture changes (pinhole vs. lens) belong to the center frame.
+    Frame out = a;
+    out.lens = {mix(a.lens.position, b.lens.position, t), mix(a.lens.right, b.lens.right, t),
+                mix(a.lens.up, b.lens.up, t), mix(a.lens.back, b.lens.back, t)};
+    if (a.lens.back[3] == 0 || b.lens.back[3] == 0)
+        out.lens.back[3] = a.lens.back[3];
+    for (size_t i = 0; i < a.objects.size(); ++i) {
+        const auto &x = a.objects[i];
+        const auto &y = b.objects[i];
+        for (int j = 0; j < 3; ++j) {
+            out.objects[i].transform[j] = mix(x.transform[j], y.transform[j], t);
+            out.objects[i].normal[j] = mix(x.normal[j], y.normal[j], t);
+        }
+    }
+    return out;
+}
+} // namespace mfr
