@@ -1,0 +1,9 @@
+engine,fixture,exit,same_bytes,action
+mfr,valid,0,1,keep
+mfr,different_scene,0,1,keep
+mfr,different_size,1,1,reject
+mfr,truncated,1,1,reject
+eevee,valid,0,1,keep
+eevee,different_scene,0,1,keep
+eevee,different_size,0,1,keep
+eevee,truncated,0,1,keep

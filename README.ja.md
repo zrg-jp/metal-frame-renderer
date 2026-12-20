@@ -5,6 +5,9 @@ macOS の Metal で三角形メッシュを描画し、連番の PNG を出力�
 
 [English](README.md) · [シーン形式](docs/scene-format.md) · [MIT ライセンス](LICENSE)
 
+[Apple M3での実測比較](docs/benchmark.ja.md)では、BlenderのEEVEE・Cycles、Mitsuba 3と
+同じ天体模型を描き、連番の所要時間、仕上がり、発光や再開時の挙動を比較しています。
+
 ![真鍮の軌道を色とりどりの惑星が巡る天体模型のレンダリング例](docs/orrery.png)
 
 ## 最初の1枚を描く
