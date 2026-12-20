@@ -34,8 +34,9 @@ build/mfr --size 1280x720 --samples 12 --exposures 3 --shutter 0.35 \
 ```
 
 `0:180` は0番から179番までです。`0:180:15` で15枚ごとのプレビューも作れます。
-`--check` は GPU を使わずに入力を検査します。libx264 に対応した FFmpeg があれば、
-30 fps の MP4 にまとめられます。
+`--check` は GPU を使わずに入力を検査します。
+
+libx264 に対応した FFmpeg があれば、描いた画像を 30 fps の MP4 にまとめられます。
 
 ```sh
 ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
