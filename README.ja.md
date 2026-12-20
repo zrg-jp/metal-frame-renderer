@@ -108,6 +108,7 @@ ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
 | 文書 | 内容 |
 | --- | --- |
 | [仕様書](docs/specification.ja.md) | 実行モード、入力の検査、露光とカット、カメラ、既存 PNG の判定、終了状態 |
+| [実測比較](docs/benchmark.ja.md) | Apple M3 で Blender の EEVEE・Cycles、Mitsuba 3 と同じ天体模型を描き、連番の所要時間、仕上がり、発光や再開時の挙動を比べた結果 |
 | [シーン形式](docs/scene-format.md)（英語） | 三角形1枚の例、バイナリの配置、時刻とメッシュの再利用 |
 | [決定の記録](docs/adr/README.md) | カメラとシーン形式、仕様書の書き方、CI の構成を決めた経緯 |
 | [English README](README.md) | 英語版。全オプションの表があります |

@@ -1,0 +1,17 @@
+scene,representation,triangles,objects,states,files,bytes
+orrery,MFR,72960,47,180,181,8104320
+orrery,Blender,72960,47,180,1,9152697
+orrery,Mitsuba,72960,47,180,48,6334844
+grid12,MFR,126720,240,12,13,12534912
+grid12,Blender,126720,240,12,1,983777
+grid48,MFR,2165760,240,12,13,208282752
+grid48,Blender,2165760,240,12,1,1892849
+marker,MFR,2,1,2,3,640
+marker,Blender,2,1,2,1,554168
+marker,Mitsuba,2,1,2,2,1298
+on,MFR,4,2,1,2,736
+on,Blender,4,2,1,1,579625
+on,Mitsuba,4,2,1,3,1717
+off,MFR,4,2,1,2,736
+off,Blender,4,2,1,1,579625
+off,Mitsuba,4,2,1,3,1716
