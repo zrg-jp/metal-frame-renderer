@@ -1,4 +1,4 @@
-"""Black-box checks for the scene reader, camera and file publication."""
+"""Checks for the scene format, command line, camera and file publication."""
 import struct
 import subprocess
 import sys
@@ -10,12 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = ROOT / "build/mfr"
+CORE_PROGRAM = ROOT / "build/test-core"
 sys.path.insert(0, str(ROOT / "examples"))
 from scene import Scene, look_at, material, pose
-
-GPU = "--gpu" in sys.argv
-if GPU:
-    sys.argv.remove("--gpu")
 
 
 def card():
@@ -54,7 +51,51 @@ class Fixture(unittest.TestCase):
         return self.invoke("--check", *options, self.path, *frames, error=error)
 
 
+class Core(Fixture):
+    def test_settings_motion_and_neighbors(self):
+        result = subprocess.run([CORE_PROGRAM, self.path], text=True, capture_output=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_writer_layout(self):
+        # Check the published rows independently of the C++ reader.
+        scene = Scene("Flag_2-A")
+        points = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]
+        vertices = [(p, (0, -1, 0)) for p in points]
+        rotation = ((0, -1, 0), (1, 0, 0), (0, 0, 1))
+        scene.add(vertices, material("FF0000", .5, .25, .75, 2),
+                  lambda t: pose((t, 2, 3), rotation))
+        scene.add(vertices, material("0000FF", 1, 0, 0), lambda t: pose((-t, 0, 0)))
+        scene.save(self.path / "flag", lambda t: look_at((t, -4, 0), (t, 0, 0), 40, 32, 2),
+                   count=2, fps=2)
+        mesh = (self.path / "flag/Flag_2-A.mesh").read_bytes()
+        self.assertEqual(mesh, b"".join(struct.pack("<8f", *p, index, 0, -1, 0, 0)
+                                        for index in (0, 1) for p in points))
+        state = (self.path / "flag/0001.state").read_bytes()
+        self.assertEqual(len(state), 96 + 2 * 128)
+        self.assertEqual(state[:32], b"Flag_2-A".ljust(32, b"\0"))
+        self.assertEqual(struct.unpack("<16f", state[32:96]),
+                         (.5, -4, 0, 40, 1, 0, 0, 32, 0, 0, 1, 4, 0, -1, 0, 2))
+        self.assertEqual(struct.unpack("<12f", state[96:144]),
+                         (0, -1, 0, .5, 1, 0, 0, 2, 0, 0, 1, 3))
+        self.assertEqual(struct.unpack("<12f", state[144:192]),
+                         (0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0))
+        self.assertEqual(struct.unpack("<8f", state[192:224]), (1, 0, 0, .5, .25, .75, 2, 1))
+        self.assertEqual(struct.unpack("<4f", state[224:240]), (1, 0, 0, -.5))
+        self.assertEqual(struct.unpack("<8f", state[320:]), (0, 0, 1, 1, 0, 0, 0, 1))
+
+
 class Inputs(Fixture):
+    def test_orrery_sequence(self):
+        scene = self.path / "orbit"
+        subprocess.run([sys.executable, ROOT / "examples/orrery.py", scene, "--frames", "180"],
+                       check=True, timeout=60)
+        result = self.invoke("--check", "--exposures", 3, scene, "0:180")
+        self.assertEqual(len(list(scene.glob("*.mesh"))), 1)
+        self.assertEqual(len(list(scene.glob("*.state"))), 180)
+        self.assertEqual([line.split()[:2] for line in result.splitlines()],
+                         [["valid", f"{n:04d}"] for n in range(180)])
+        self.assertFalse(list(self.path.rglob("*.png")))
+
     def test_selection(self):
         self.assertIn("START:STOP", self.invoke("--help"))
         result = self.check("0:3:2", 1, options=("--exposures", 3))
@@ -64,6 +105,48 @@ class Inputs(Fixture):
         self.check("3:1", error="increasing")
         self.check("0:3:0", error="integer")
         self.check(3, error="cannot open")
+
+    def test_frame_ranges(self):
+        # Place the stop just before, on and just after a stride boundary.
+        # Python range supplies the half-open reference at both frame limits.
+        data = self.first.read_bytes()
+        for base in (0, 999991):
+            for n in range(base, base + 9):
+                (self.path / f"{n:04d}.state").write_bytes(data)
+            for step in (1, 2, 3, 4):
+                for delta in (-1, 0, 1):
+                    stop = base + 2 * step + delta
+                    with self.subTest(base=base, stop=stop, step=step):
+                        result = self.check(f"{base}:{stop}:{step}")
+                        self.assertEqual([s.split()[1] for s in result.splitlines()],
+                                         [f"{n:04d}" for n in range(base, stop, step)])
+        self.check(999998, 999999)
+        self.check(-1, error="integer")
+        self.check(1000000, error="integer")
+        self.check("999999:1000001", error="integer")
+        self.check("0:6:2", "1:5:3", error="duplicate")
+
+    def test_option_limits(self):
+        for flag, pattern, low, high, step in [
+            ("--samples", "{}", 1, 128, 1),
+            ("--exposures", "{}", 1, 16, 1),
+            ("--cut", "{}", 0, 999999, 1),
+            ("--size", "{}x1", 1, 8192, 1),
+            ("--size", "1x{}", 1, 8192, 1),
+            ("--shutter", "{}", 0, 1, .001),
+            ("--gate", "{},0,1", -16, 16, .001),
+            ("--gate", "0,{},1", -16, 16, .001),
+            ("--gate", "0,0,{}", .001, 16, .0001),
+        ]:
+            for bound in (low, high):
+                for value in (bound - step, bound, bound + step):
+                    args = (flag, pattern.format(value))
+                    with self.subTest(args=args):
+                        self.check(0, options=args, error=None if low <= value <= high else "invalid")
+        for height in (4095, 4096, 4097):
+            with self.subTest(height=height):
+                self.check(0, options=("--size", f"4096x{height}"),
+                           error="too many pixels" if height > 4096 else None)
 
     def test_options(self):
         for args, message in [
@@ -98,6 +181,50 @@ class Inputs(Fixture):
         self.first.write_bytes(data[:-1])
         self.check(0, error="size")
 
+    def test_lens_limits(self):
+        # The file stores binary32. Step one representable value either side.
+        threshold, = struct.unpack("<I", struct.pack("<f", .00001))
+        data = self.first.read_bytes()
+        for offset in (44, 60, 76, 92):
+            for delta in (-1, 0, 1):
+                with self.subTest(offset=offset, delta=delta):
+                    changed = bytearray(data)
+                    struct.pack_into("<I", changed, offset, threshold + delta)
+                    self.first.write_bytes(changed)
+                    self.check(0, error="lens" if delta <= 0 else None)
+        self.first.write_bytes(data)
+        self.check(0)  # Zero is a valid pinhole f-number.
+
+    def test_scene_value_limits(self):
+        data = bytearray(self.first.read_bytes())
+        # The translation can have either sign. Binary32 spacing here is one.
+        for sign in (-1, 1):
+            for magnitude in (9999999, 10000000, 10000001):
+                with self.subTest(translation=sign * magnitude):
+                    struct.pack_into("<f", data, 96 + 12, sign * magnitude)
+                    self.first.write_bytes(data)
+                    self.check(0, error="out-of-range" if magnitude > 10000000 else None)
+
+    def test_material_limits(self):
+        original = self.first.read_bytes()
+        for field, offset in [("roughness", 108), ("metal", 112), ("coat", 116), ("emission", 120)]:
+            for value in (-.01, 0, .01, .99, 1, 1.01):
+                with self.subTest(field=field, value=value):
+                    data = bytearray(original)
+                    struct.pack_into("<f", data, 96 + offset, value)
+                    self.first.write_bytes(data)
+                    valid = value >= 0 and (field == "emission" or value <= 1)
+                    self.check(0, error=None if valid else "material")
+
+    def test_record_sizes(self):
+        for path, header, size in [(self.mesh, 0, 96), (self.first, 96, 96 + 128)]:
+            data = path.read_bytes()
+            for length in (header, size - 1, size, size + 1):
+                with self.subTest(file=path.name, length=length):
+                    path.write_bytes((data + b"\0")[:length])
+                    self.check(0, error=None if length == size else "size")
+            path.write_bytes(data)
+
     def test_geometry(self):
         data = self.mesh.read_bytes()
         for value in (-1, .5, 1, 100):
@@ -107,6 +234,22 @@ class Inputs(Fixture):
         self.check(0, error="normal")
         self.mesh.write_bytes(data[:-32])
         self.check(0, error="size")
+
+    def test_mesh_key_change(self):
+        state = self.path / "0001.state"
+        body = state.read_bytes()[32:]
+        for length in (0, 1, 2, 30, 31, 32):
+            with self.subTest(length=length):
+                key = "B" * length
+                state.write_bytes(key.encode("ascii").ljust(32, b"\0") + body)
+                if length in (0, 32):
+                    self.check(0, 1, error="terminated")
+                    continue
+                # A previous frame's cached mesh cannot satisfy a new key.
+                self.check(0, 1, error="cannot open")
+                (self.path / f"{key}.mesh").write_bytes(self.mesh.read_bytes())
+                result = self.check("0:3")
+                self.assertEqual([s.split()[2] for s in result.splitlines()], ["card", key, "card"])
 
     def test_cached_geometry_requires_enough_objects(self):
         # The same mesh can be reused across many states. Check each table length.
@@ -127,6 +270,21 @@ class Inputs(Fixture):
         self.check(0, 2, options=("--exposures", 2, "--cut", 1, "--cut", 2))
         self.check(0, options=("--exposures", 2, "--shutter", 0))
 
+    def test_neighbor_on_each_side_of_cut(self):
+        # Each cut protects just one side of frame 1, even when it is the
+        # only requested frame. A missing state is distinct from a bad one.
+        for neighbor, cut, opposite in [(0, 1, 2), (2, 2, 1)]:
+            path = self.path / f"{neighbor:04d}.state"
+            original = path.read_bytes()
+            with self.subTest(neighbor=neighbor):
+                path.unlink()
+                self.check(1, options=("--exposures", 2))
+                path.write_bytes(b"short")
+                self.check(1, options=("--exposures", 1))
+                self.check(1, options=("--exposures", 2, "--cut", cut))
+                self.check(1, options=("--exposures", 2, "--cut", opposite), error="size")
+            path.write_bytes(original)
+
     def test_export_and_links(self):
         self.scene.save(self.path, camera, count=3)
         other = self.path / "other"
@@ -135,6 +293,13 @@ class Inputs(Fixture):
         self.check(0, error="cannot open")
         with self.assertRaises(ValueError):
             self.scene.save(self.path, camera)
+
+    def test_state_symlink_is_not_a_missing_neighbor(self):
+        other = self.first.rename(self.path / "real.state")
+        self.first.symlink_to(other)
+        self.check(0, error="cannot open")
+        self.check(1, options=("--exposures", 2), error="cannot open")
+        self.check(1, options=("--exposures", 2, "--cut", 1))
 
     def test_incomplete_object_leaves_export_intact(self):
         with self.assertRaises(ValueError):
@@ -153,6 +318,31 @@ class Inputs(Fixture):
         self.assertEqual(dest.read_bytes(), b"keep me")
         (self.output / "0001.png").symlink_to(dest)
         self.invoke("--resume", self.path, self.output, 1, error="refusing")
+
+    def test_resume_decodes_existing_pixels(self):
+        # Build a 2x1 RGBA PNG independently of the renderer and libpng.
+        def chunk(kind, data):
+            return (struct.pack(">I", len(data)) + kind + data +
+                    struct.pack(">I", zlib.crc32(kind + data)))
+
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 6, 0, 0, 0))
+        end = chunk(b"IEND", b"")
+        png = header + chunk(b"IDAT", zlib.compress(b"\0" + b"\xff" * 8)) + end
+        self.output.mkdir()
+        dest = self.output / "0000.png"
+        dest.write_bytes(png)
+        args = (self.path, self.output, 0)
+        self.assertEqual(self.invoke("--resume", "--size", "2x1", *args), "skip 0000\n")
+        self.invoke("--size", "2x1", *args, error="refusing")
+        for size in ("1x1", "2x2"):
+            self.invoke("--resume", "--size", size, *args, error="dimensions")
+        self.assertEqual(dest.read_bytes(), png)
+
+        damaged = header + chunk(b"IDAT", b"broken stream") + end
+        dest.write_bytes(damaged)
+        self.invoke("--resume", "--size", "2x1", *args, error="damaged image")
+        self.assertEqual(dest.read_bytes(), damaged)
+        self.assertEqual(list(self.output.iterdir()), [dest])
 
 
 def pixels(path, width, height):
@@ -247,6 +437,8 @@ class Rendering(Fixture):
 
 
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Rendering if GPU else Inputs)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    sys.exit(0 if result.wasSuccessful() else 1)
+    default = "Inputs"
+    if "--gpu" in sys.argv:
+        sys.argv.remove("--gpu")
+        default = "Rendering"
+    unittest.main(defaultTest=default, verbosity=2)

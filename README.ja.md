@@ -109,12 +109,20 @@ ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
 | --- | --- |
 | [仕様書](docs/specification.ja.md) | 実行モード、入力の検査、露光とカット、カメラ、既存 PNG の判定、終了状態 |
 | [シーン形式](docs/scene-format.md)（英語） | 三角形1枚の例、バイナリの配置、時刻とメッシュの再利用 |
-| [決定の記録](docs/adr/README.md) | カメラとシーン形式、仕様書の書き方を決めた経緯 |
+| [決定の記録](docs/adr/README.md) | カメラとシーン形式、仕様書の書き方、CI の構成を決めた経緯 |
 | [English README](README.md) | 英語版。全オプションの表があります |
 
 ## テスト
 
-`make test` で入力検査とカメラの計算を、`make test-gpu` で実際の描画をテストできます。
+[GitHub Actions](.github/workflows/ci.yml) は push とプルリクエストのたびに macOS で
+`make test` を実行します。実行ファイルをビルドし、GPU を使わずに天体模型の全 180 フレーム、
+入力や PNG の再開条件、カメラの計算を検査します。
+
+- `make test-core` は設定、補間、シーンの書き出しとバイナリ形式を検査します。
+  この検査は `make test` にも含まれます。macOS と Linux で C++17 コンパイラ、Make、
+  Python 3.9 以降があれば実行できます。GCC を使う場合は `make test-core CXX=g++` とします。
+- `make test-gpu` はレイトレーシング対応の Mac でシェーダーをコンパイルし、
+  実際の描画結果と再開処理を検査します。
 
 ## ライセンス
 

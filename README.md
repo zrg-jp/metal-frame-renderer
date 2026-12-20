@@ -152,17 +152,24 @@ mesh key for topology changes.
 | --- | --- |
 | [Scene format](docs/scene-format.md) | The minimal triangle, the binary layout, timing and geometry reuse |
 | [仕様書](docs/specification.ja.md) (Japanese) | Run modes, input checks, exposure and cuts, camera, resume rules and exit status |
-| [Decision records](docs/adr/README.md) | Why the camera, the scene format and the specification look the way they do |
+| [Decision records](docs/adr/README.md) | Design choices for the camera, scene format, specification and CI |
 | [日本語の使い方](README.ja.md) | This page in Japanese |
 
 ## Test
 
 ```sh
-make test       # parser, scene files, collision handling and camera math
+make test-core  # C++ settings and motion, Python scene writer, binary layout
+make test       # core tests, macOS CLI, PNG resume checks and camera math
 make test-gpu   # real Metal renders, pixel positions, resume and shutter cuts
 ```
 
-See the [camera decision record](docs/adr/README.md) for the projection checks.
+[GitHub Actions](.github/workflows/ci.yml) runs `make test` on macOS for pushes
+and pull requests. It builds the executable and checks the full 180-frame
+orrery sequence without rendering. Run `make test-gpu` on a ray-tracing Mac
+to compile the embedded shader and check the rendered images.
+
+The core tests need only a C++17 compiler, Make and Python 3.9+ on macOS or
+Linux. With GCC, run `make test-core CXX=g++`.
 
 ## License
 
