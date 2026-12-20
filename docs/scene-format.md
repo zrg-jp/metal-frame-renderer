@@ -48,7 +48,8 @@ and at most 512 MiB of data.
 | 0 | Local X, Y, Z, zero-based object index encoded as an exact float |
 | 16 | Local normal X, Y, Z, zero |
 
-All three vertices must reference the same object. Use nonzero normals.
+All three vertices must reference the same object. The squared length of
+each normal's XYZ vector must be at least `1e-12`.
 The renderer shades both sides and flips the interpolated normal toward the ray.
 
 ### Frame · `0000.state` and up
@@ -90,11 +91,14 @@ reuses geometry while the key stays the same. Change keys when vertex data,
 topology or object assignments change. Keep scene files unchanged during a run.
 
 Multiple exposures sample evenly spaced midpoints in a shutter interval
-centered on the frame. Camera and transform rows interpolate linearly toward
-the adjacent numbered states, including those outside the requested output
-range. Materials come from the center frame. A missing neighbor, changed key,
-changed object count or explicit cut holds the center pose on that side. A
-malformed neighbor stops the run. Use `--cut` for jumps and visibility changes.
+centered on the frame. A single exposure or a zero shutter duration uses
+only the center state. Otherwise, camera and transform rows interpolate
+linearly toward the adjacent numbered states, including those outside the
+requested output range. If either state uses a pinhole, the center frame's
+f-number is retained. Materials always come from the center frame.
+A missing neighbor, changed key, changed object count or explicit cut holds
+the center pose on that side. A malformed neighbor stops the run if read,
+even if its key differs. Use `--cut` for jumps and visibility changes.
 
 Linear interpolation can shrink a rapidly rotating object. Use closer keyframes
 or a shorter shutter for fast motion. The hard-coded lighting and 155-unit

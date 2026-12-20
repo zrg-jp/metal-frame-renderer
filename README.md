@@ -1,21 +1,54 @@
-# Metal Frame Renderer
+<h1 align="center">Metal Frame Renderer</h1>
 
-Render animated triangle meshes to numbered PNGs on macOS. One command-line
-program handles landscape, portrait and off-center shots. It runs a Metal
-compute ray tracer with soft shadows, glossy reflections, depth of field and
-optional motion blur.
+<!-- ADR-20261220-2329 -->
 
-[日本語の使い方](README.ja.md) · [Scene format](docs/scene-format.md) · [MIT license](LICENSE)
+<p align="center">
+  Render animated triangle meshes to numbered PNGs on macOS<br>
+  with a Metal compute ray tracer.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform: macOS">
+  <img src="https://img.shields.io/badge/GPU-Metal%20ray%20tracing-8a63d2.svg" alt="GPU: Metal ray tracing">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> •
+  <a href="#quick-start">Quick start</a> •
+  <a href="#command-line">Command line</a> •
+  <a href="#make-a-scene">Scenes</a> •
+  <a href="#documentation">Documentation</a><br>
+  [English]
+  [<a href="README.ja.md">日本語</a>]
+</p>
 
 ![A brass and teal orrery with eight satellites on tilted tracks, rendered by mfr](docs/orrery.png)
 
-## Render the first frame
+## Features
 
-Use a Mac with Xcode Command Line Tools, a Metal device that supports ray
-tracing in compute kernels, libpng 1.6 with its simplified API, and
-`pkg-config`. The examples and tests use Python 3.9+ with the standard library.
-If you use Homebrew, install the two build dependencies with
-`brew install libpng pkgconf`.
+- **One program for every framing.** `mfr` handles landscape, portrait and
+  off-center shots. Changing the aspect ratio preserves the horizontal field
+  of view.
+- **Ray traced on the GPU.** A Metal compute kernel renders soft shadows,
+  glossy reflections, depth of field and optional motion blur.
+- **Built for sequences.** Select frames with ranges such as `0:180:15`,
+  validate inputs with `--check` before committing GPU time, and continue an
+  interrupted run with `--resume`. Existing images are never overwritten.
+- **A plain scene format.** Scenes are flat binary files. The renderer never
+  loads scene-provided code. Write them with the bundled
+  [Python writer](examples/scene.py) or from another language.
+- **A small build.** One `make` produces one executable with the Metal source
+  embedded. The only library to install is libpng.
+
+## Quick start
+
+| Requirement | Notes |
+| --- | --- |
+| A Mac with a Metal device that supports ray tracing in compute kernels | There is no CPU rendering backend |
+| Xcode Command Line Tools | |
+| libpng 1.6 with its simplified API, and `pkg-config` | With Homebrew: `brew install libpng pkgconf` |
+| Python 3.9+ | For the examples and tests. Standard library only |
 
 From the repository root, run
 
@@ -85,6 +118,8 @@ A smaller gate width zooms in. X and Y are in the range −16 to 16 and S is
 0.001 to 16. Positive X moves the view right, so objects move left in the
 picture. Changing the aspect ratio preserves the horizontal field of view.
 
+### Output and resume
+
 **Use a fresh output directory when changing the scene or settings.** Resume
 checks image data and size only. It cannot tell which scene or settings produced
 an image. A damaged image or a size mismatch stops the run. Move the affected
@@ -101,9 +136,24 @@ exit may leave a `*.png.part.*` file. Remove it only once all writers have stopp
 Start with the [minimal triangle](docs/scene-format.md#one-triangle) or edit
 [the Python orrery](examples/orrery.py). Supply local positions and normals
 once, then animate object transforms, materials and the camera. Use a new
-mesh key for topology changes. The renderer uses a fixed studio lighting rig,
-opaque surfaces and a single glossy bounce. It has no texture loader, skeletal
-animation or CPU rendering backend.
+mesh key for topology changes.
+
+## Limitations
+
+- The lighting is a fixed studio rig. Scenes cannot define lights.
+- Surfaces are opaque, with a single glossy bounce.
+- There is no texture loader and no skeletal animation.
+- There is no CPU rendering backend. A Metal device with ray tracing support
+  is required.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [Scene format](docs/scene-format.md) | The minimal triangle, the binary layout, timing and geometry reuse |
+| [仕様書](docs/specification.ja.md) (Japanese) | Run modes, input checks, exposure and cuts, camera, resume rules and exit status |
+| [Decision records](docs/adr/README.md) | Why the camera, the scene format and the specification look the way they do |
+| [日本語の使い方](README.ja.md) | This page in Japanese |
 
 ## Test
 

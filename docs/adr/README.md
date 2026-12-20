@@ -4,3 +4,5 @@
 | --- | --- | --- | --- |
 | [ADR-20261220-0514](20261220-0514-render-input.md) | A shared camera and scene format | accepted | 2026-12-20 |
 | [ADR-20261220-1837](20261220-1837-render-comparison.md) | Measuring offline frame renderers | accepted | 2026-12-20 |
+| [ADR-20261220-1844](20261220-1844-renderer-specification.md) | Documenting renderer behavior with decision tables (日本語) | accepted | 2026-12-20 |
+| [ADR-20261220-2329](20261220-2329-readme-layout.md) | README layout following well-known CLI projects (日本語) | proposed | 2026-12-20 |

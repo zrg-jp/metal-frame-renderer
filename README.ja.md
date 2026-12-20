@@ -1,14 +1,38 @@
-# Metal Frame Renderer
+<h1 align="center">Metal Frame Renderer</h1>
 
-macOS の Metal で三角形メッシュを描画し、連番の PNG を出力するコマンドラインツールです。
-カメラや物体の動きに合わせて、柔らかな影、光沢のある反射、被写界深度、モーションブラーを計算します。
+<!-- ADR-20261220-2329 -->
 
-[English](README.md) · [シーン形式](docs/scene-format.md) · [MIT ライセンス](LICENSE)
+<p align="center">
+  macOS の Metal で三角形メッシュを描画し、<br>
+  連番の PNG を出力するコマンドラインツールです。
+</p>
 
-[Apple M3での実測比較](docs/benchmark.ja.md)では、BlenderのEEVEE・Cycles、Mitsuba 3と
-同じ天体模型を描き、連番の所要時間、仕上がり、発光や再開時の挙動を比較しています。
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT ライセンス"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="対応環境: macOS">
+  <img src="https://img.shields.io/badge/GPU-Metal%20ray%20tracing-8a63d2.svg" alt="GPU: Metal レイトレーシング">
+</p>
+
+<p align="center">
+  <a href="#特長">特長</a> •
+  <a href="#最初の1枚を描く">最初の1枚</a> •
+  <a href="#6秒のアニメーションを作る">アニメーション</a> •
+  <a href="#構図と動きの調整">構図と動き</a> •
+  <a href="#制限">制限</a> •
+  <a href="#ドキュメント">ドキュメント</a><br>
+  [<a href="README.md">English</a>]
+  [日本語]
+</p>
 
 ![真鍮の軌道を色とりどりの惑星が巡る天体模型のレンダリング例](docs/orrery.png)
+
+## 特長
+
+- カメラや物体の動きに合わせて、柔らかな影、光沢のある反射、被写界深度、モーションブラーを計算します。
+- 横長、縦長、中心をずらした構図を `--size` と `--gate` で切り替えます。縦横比を変えても水平画角は変わりません。
+- `0:180:15` のような範囲でフレームを選べます。`--check` は GPU を使わずに入力を検査し、`--resume` は中断した描画を続けます。既存の画像は上書きしません。
+- シーンは数値を並べたバイナリファイルです。シーン内のコードは実行しません。付属の [Python スクリプト](examples/scene.py)で書き出せます。
+- `make` で実行ファイルが1つできます。追加で導入するライブラリは libpng だけです。
 
 ## 最初の1枚を描く
 
@@ -37,13 +61,16 @@ build/mfr --size 1280x720 --samples 12 --exposures 3 --shutter 0.35 \
 ```
 
 `0:180` は0番から179番までです。`0:180:15` で15枚ごとのプレビューも作れます。
-`--check` は GPU を使わずに入力を検査します。libx264 に対応した FFmpeg があれば、
-30 fps の MP4 にまとめられます。
+`--check` は GPU を使わずに入力を検査します。
+
+libx264 に対応した FFmpeg があれば、描いた画像を 30 fps の MP4 にまとめられます。
 
 ```sh
 ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
     -c:v libx264 -pix_fmt yuv420p -movflags +faststart build/orbit.mp4
 ```
+
+### 出力と再開
 
 **シーンや設定を変えたときは新しい出力先を指定してください。**
 `--resume` は読み込めて寸法の合う PNG を飛ばします。元の設定やシーンの一致までは調べません。
@@ -60,17 +87,37 @@ ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
 - `--size 1080x1920 --gate 0,0,0.46` で中央に寄った縦長の構図になります。
   `--gate X,Y,S` の単位はセンサーの幅です。X は右、Y は下への画角の移動量で、S を小さくすると拡大します。
 - `--samples` は各露光で画素ごとに計算するサンプル数です。
-  `--exposures` を2以上にすると、前後フレームの姿勢を補間します。
-  `--shutter` で露光時間をフレーム単位で決めます。
+  `--shutter` で露光時間をフレーム単位で決めます。露光時間が正で `--exposures` が2以上のとき、
+  [補間できる前後フレーム](docs/specification.ja.md#露光とカット)の姿勢を使います。
 - `--cut 90` で89番と90番の間の補間を止められます。複数回指定できます。
-
-自分のシーンを作るには [三角形1枚の例](docs/scene-format.md#one-triangle) と
-[天体模型のコード](examples/orrery.py) を参照してください。
-照明は固定です。画像テクスチャ、ボーンによる変形、CPU での描画には対応していません。
 
 全オプションは `build/mfr --help` で確認できます。オプションはシーンのパスより前に置きます。
 入力先や出力先の名前が `-` で始まるときは、シーンのパスの直前に `--` を挟んでください。
+
+## シーンを作る
+
+自分のシーンを作るには [三角形1枚の例](docs/scene-format.md#one-triangle) と
+[天体模型のコード](examples/orrery.py) を参照してください。
+
+## 制限
+
+照明は固定です。画像テクスチャ、ボーンによる変形、CPU での描画には対応していません。
+
+## ドキュメント
+
+| 文書 | 内容 |
+| --- | --- |
+| [仕様書](docs/specification.ja.md) | 実行モード、入力の検査、露光とカット、カメラ、既存 PNG の判定、終了状態 |
+| [実測比較](docs/benchmark.ja.md) | Apple M3 で Blender の EEVEE・Cycles、Mitsuba 3 と同じ天体模型を描き、連番の所要時間、仕上がり、発光や再開時の挙動を比べた結果 |
+| [シーン形式](docs/scene-format.md)（英語） | 三角形1枚の例、バイナリの配置、時刻とメッシュの再利用 |
+| [決定の記録](docs/adr/README.md) | カメラとシーン形式、仕様書の書き方を決めた経緯 |
+| [English README](README.md) | 英語版。全オプションの表があります |
+
+## テスト
+
 `make test` で入力検査とカメラの計算を、`make test-gpu` で実際の描画をテストできます。
+
+## ライセンス
 
 ソース、作例、見本画像は [MIT ライセンス](LICENSE) です。
 [libpng](https://www.libpng.org/pub/png/src/libpng-LICENSE.txt) はローカル環境のものを利用します。
