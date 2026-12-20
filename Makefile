@@ -18,8 +18,8 @@ build/mfr: src/main.mm src/options.hpp src/scene.hpp src/image.hpp build/embedde
 		-Ibuild $< -framework Metal -framework Foundation $(PNG_FLAGS) -o $@
 
 demo: build/mfr
-	$(PYTHON) examples/orrery.py build/scene
-	$< --size 1280x720 --samples 32 --resume build/scene build/frames 0
+	$(PYTHON) examples/orrery.py out/scene
+	$< --size 1280x720 --samples 32 --resume out/scene out/frames 0
 
 build/test-core: tests/core.cpp src/options.hpp src/scene.hpp | build
 	$(CXX) -std=c++17 -Wall -Wextra $(CXXFLAGS) -Isrc $< -o $@

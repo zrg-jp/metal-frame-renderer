@@ -45,7 +45,7 @@ Homebrew を使う場合は `brew install libpng pkgconf` でライブラリと�
 
 ```sh
 make demo
-open build/frames/0000.png
+open out/frames/0000.png
 ```
 
 `make demo` は実行ファイル `build/mfr` をビルドし、天体模型のシーンを生成して
@@ -54,10 +54,10 @@ open build/frames/0000.png
 ## 6秒のアニメーションを作る
 
 ```sh
-python3 examples/orrery.py build/orbit --frames 180
-build/mfr --check --exposures 3 build/orbit 0:180
+python3 examples/orrery.py out/orbit --frames 180
+build/mfr --check --exposures 3 out/orbit 0:180
 build/mfr --size 1280x720 --samples 12 --exposures 3 --shutter 0.35 \
-    --resume build/orbit build/movie 0:180
+    --resume out/orbit out/movie 0:180
 ```
 
 `0:180` は0番から179番までです。`0:180:15` で15枚ごとのプレビューも作れます。
@@ -66,8 +66,8 @@ build/mfr --size 1280x720 --samples 12 --exposures 3 --shutter 0.35 \
 libx264 に対応した FFmpeg があれば、描いた画像を 30 fps の MP4 にまとめられます。
 
 ```sh
-ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
-    -c:v libx264 -pix_fmt yuv420p -movflags +faststart build/orbit.mp4
+ffmpeg -n -framerate 30 -i out/movie/%04d.png -frames:v 180 \
+    -c:v libx264 -pix_fmt yuv420p -movflags +faststart out/orbit.mp4
 ```
 
 ### 出力と再開
@@ -76,6 +76,10 @@ ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
 `--resume` は読み込めて寸法の合う PNG を飛ばします。元の設定やシーンの一致までは調べません。
 破損や寸法違いで停止した場合は、該当する画像を別の場所へ移してから再開してください。
 `--resume` を付けない場合は、同名ファイルがあると上書きせずに停止します。
+
+作例のシーン、連番の PNG、MP4 は `out/` に書き出し、実行ファイルのある `build/` と分けています。
+`mfr` は描いた PNG を削除しません。再開や再エンコードに使えるよう残るので、
+不要になったら `out/movie` などのディレクトリごと削除してください。
 
 出力先には APFS などハードリンク対応のファイルシステムが必要です。PNG の権限は実行時の umask に従います。
 同時に同じ画像を描いた場合は、先に保存したファイルを保持します。`--resume` では後続の処理がその画像を検査してからスキップします。

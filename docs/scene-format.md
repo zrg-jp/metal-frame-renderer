@@ -17,10 +17,10 @@ from scene import Scene, look_at, material
 scene = Scene("flag")
 points = [(-1, 0, -.6), (1, 0, -.6), (0, 0, .6)]
 scene.add([(p, (0, -1, 0)) for p in points], material("FC5422"))
-scene.save("build/triangle", lambda t: look_at((0, -4, 0), (0, 0, 0)))
+scene.save("out/triangle", lambda t: look_at((0, -4, 0), (0, 0, 0)))
 PY
-build/mfr --check build/triangle 0
-build/mfr build/triangle build/triangle-out 0
+build/mfr --check out/triangle 0
+build/mfr out/triangle out/triangle-out 0
 ```
 
 For animation, pass a function of time in seconds as the third argument to

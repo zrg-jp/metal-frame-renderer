@@ -54,7 +54,7 @@ From the repository root, run
 
 ```sh
 make demo
-open build/frames/0000.png
+open out/frames/0000.png
 ```
 
 This builds `build/mfr`, writes the example scene and renders a 1280×720 image.
@@ -69,24 +69,24 @@ the geometry once and produces a small state file for each frame. Check the
 scene before committing GPU time.
 
 ```sh
-python3 examples/orrery.py build/orbit --frames 180
-build/mfr --check --exposures 3 build/orbit 0:180
+python3 examples/orrery.py out/orbit --frames 180
+build/mfr --check --exposures 3 out/orbit 0:180
 build/mfr --size 1280x720 --samples 12 --exposures 3 --shutter 0.35 \
-    --resume build/orbit build/movie 0:180
+    --resume out/orbit out/movie 0:180
 ```
 
 If you have FFmpeg with libx264, you can assemble the frames into a movie.
 
 ```sh
-ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
-    -c:v libx264 -pix_fmt yuv420p -movflags +faststart build/orbit.mp4
+ffmpeg -n -framerate 30 -i out/movie/%04d.png -frames:v 180 \
+    -c:v libx264 -pix_fmt yuv420p -movflags +faststart out/orbit.mp4
 ```
 
 To render a portrait close-up and 12 evenly spaced previews, run
 
 ```sh
-build/mfr --size 1080x1920 --gate 0,0,0.46 build/orbit build/portrait 0
-build/mfr --size 480x270 --samples 4 build/orbit build/previews 0:180:15
+build/mfr --size 1080x1920 --gate 0,0,0.46 out/orbit out/portrait 0
+build/mfr --size 480x270 --samples 4 out/orbit out/previews 0:180:15
 ```
 
 ## Command line
@@ -124,6 +124,11 @@ picture. Changing the aspect ratio preserves the horizontal field of view.
 checks image data and size only. It cannot tell which scene or settings produced
 an image. A damaged image or a size mismatch stops the run. Move the affected
 file aside before resuming. Without `--resume`, any collision stops the run.
+
+The examples write scenes, frames and movies to `out/`, apart from the
+executable in `build/`. `mfr` never deletes frames, so they stay available for
+resuming and re-encoding. Remove a directory such as `out/movie` once you no
+longer need it.
 
 Output requires a filesystem that supports hard links, such as APFS. Each PNG
 uses the process's file creation mask (umask). If two workers publish the same
