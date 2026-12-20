@@ -28,10 +28,10 @@
 ビルド後、リポジトリ直下から新しいディレクトリ名を使って実行する。
 
 ```sh
-python3 examples/orrery.py build/three --frames 3
-build/mfr --check --exposures 2 --shutter 1 --cut 2 build/three 0:3:2 1
+python3 examples/orrery.py out/three --frames 3
+build/mfr --check --exposures 2 --shutter 1 --cut 2 out/three 0:3:2 1
 build/mfr --size 320x180 --samples 2 --exposures 2 --shutter 1 --cut 2 \
-    --resume build/three build/three-out 0:3:2 1
+    --resume out/three out/three-out 0:3:2 1
 ```
 
 検査の出力は次の順になる。
