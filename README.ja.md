@@ -3,7 +3,7 @@
 macOS の Metal で三角形メッシュを描画し、連番の PNG を出力するコマンドラインツールです。
 カメラや物体の動きに合わせて、柔らかな影、光沢のある反射、被写界深度、モーションブラーを計算します。
 
-[English](README.md) · [シーン形式](docs/scene-format.md) · [MIT ライセンス](LICENSE)
+[English](README.md) · [仕様書](docs/specification.ja.md) · [シーン形式](docs/scene-format.md) · [MIT ライセンス](LICENSE)
 
 ![真鍮の軌道を色とりどりの惑星が巡る天体模型のレンダリング例](docs/orrery.png)
 
@@ -57,8 +57,8 @@ ffmpeg -n -framerate 30 -i build/movie/%04d.png -frames:v 180 \
 - `--size 1080x1920 --gate 0,0,0.46` で中央に寄った縦長の構図になります。
   `--gate X,Y,S` の単位はセンサーの幅です。X は右、Y は下への画角の移動量で、S を小さくすると拡大します。
 - `--samples` は各露光で画素ごとに計算するサンプル数です。
-  `--exposures` を2以上にすると、前後フレームの姿勢を補間します。
-  `--shutter` で露光時間をフレーム単位で決めます。
+  `--shutter` で露光時間をフレーム単位で決めます。露光時間が正で `--exposures` が2以上のとき、
+  [補間できる前後フレーム](docs/specification.ja.md#露光とカット)の姿勢を使います。
 - `--cut 90` で89番と90番の間の補間を止められます。複数回指定できます。
 
 自分のシーンを作るには [三角形1枚の例](docs/scene-format.md#one-triangle) と
