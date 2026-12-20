@@ -5,7 +5,7 @@ program handles landscape, portrait and off-center shots. It runs a Metal
 compute ray tracer with soft shadows, glossy reflections, depth of field and
 optional motion blur.
 
-[日本語の使い方](README.ja.md) · [Scene format](docs/scene-format.md) · [MIT license](LICENSE)
+[日本語の使い方](README.ja.md) · [日本語仕様書](docs/specification.ja.md) · [Scene format](docs/scene-format.md) · [MIT license](LICENSE)
 
 ![A brass and teal orrery with eight satellites on tilted tracks, rendered by mfr](docs/orrery.png)
 
