@@ -186,10 +186,12 @@ class Renderer {
     }
     // Reuse the triangle stream, acceleration structure and scratch space for a shot.
     void set_mesh(const Mesh &mesh) {
-        vertex_count = mesh.vertices.size();
+        // Splitting long triangles only helps ray traversal. Lamp bounds come from the original.
+        auto triangles = refine_long_triangles(mesh.vertices, long_triangle_limit(mesh.vertices));
+        vertex_count = triangles.size();
         bounds = mesh.bounds;
         size_t bytes = vertex_count * sizeof(Vertex);
-        source = upload(mesh.vertices.data(), bytes);
+        source = upload(triangles.data(), bytes);
         vertices = allocate(bytes);
         auto geometry = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
         geometry.vertexBuffer = vertices;
