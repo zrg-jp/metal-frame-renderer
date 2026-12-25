@@ -121,7 +121,7 @@ python3 examples/orrery.py --night out/orbit-night
 build/mfr --lighting night --size 960x540 --samples 96 out/orbit-night out/night 0
 ```
 
-夜のシーンでは地面を暗くし、灯り以外の自己発光を避けるのが基本です。球でない灯りも、形状を囲む球として扱います。
+夜のシーンでは、灯りの光だけを受ける地面（作例は中間の灰色）にし、灯り以外の自己発光を避けるのが基本です。球でない灯りも、形状を囲む球として扱います。
 
 ## シーンを作る
 

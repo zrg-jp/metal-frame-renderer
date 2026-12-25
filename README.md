@@ -163,7 +163,8 @@ python3 examples/orrery.py --night out/orbit-night
 build/mfr --lighting night --size 960x540 --samples 96 out/orbit-night out/night 0
 ```
 
-Choose scene materials for the dark: night scenes usually want a dark ground
+Choose scene materials for the dark: night scenes usually want a ground that
+reflects the lamp but little else (the orrery's is mid-gray, lit only by the lamp)
 and no self-glow other than the lamps. A lamp of a different shape than a
 sphere still lights the scene as a sphere of its bounding size.
 

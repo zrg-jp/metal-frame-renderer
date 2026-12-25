@@ -210,7 +210,7 @@ float3 lampPower(constant Lights &lights, uint i, float3 P, float3 n, float lit)
     float3 v = lights.position[i].xyz - P;
     float d2 = dot(v, v), r = lights.position[i].w;
     return lights.color[i].rgb *
-           (2.2f * lit * saturate(dot(n, safeUnit(v))) / (max(d2 - r * r * .5f, 0.f) + .3f));
+           (2.5f * lit * saturate(dot(n, safeUnit(v))) / (max(d2 - r * r * .5f, 0.f) + .3f));
 }
 // The visible surface of a lamp. Its limb keeps the warm material color and its center heats up
 // toward a cream-white that the film curve then compresses. `facing` is the cosine of the view
@@ -218,7 +218,7 @@ float3 lampPower(constant Lights &lights, uint i, float3 P, float3 n, float lit)
 float3 lampRadiance(float3 base, float emission, float facing) {
     float heat = smoothstep(.45f, 1.f, facing);
     float3 warm = base * emission * mix(.62f, 1.18f, pow(facing, .8f));
-    float3 white = float3(1.f, .8f, .5f) * emission * (3.f * heat * heat * heat);
+    float3 white = float3(1.f, .82f, .5f) * emission * (3.f * heat * heat * heat);
     return warm * (1.f + .9f * heat) + white;
 }
 float3 shadeReflectionNight(Hit hit, State m, float3 incoming, constant Lights &lights) {
@@ -274,9 +274,9 @@ float3 illuminationNight(primitive_acceleration_structure accel, const device St
     }
     float3 L2 = safeUnit(float3(-.3f, .78f, .6f));
     float difB = saturate(dot(N, L2) * .6f + .4f);
-    float3 indirect = mix(float3(.034f, .040f, .060f), float3(.030f, .046f, .105f), N.z * .5f + .5f);
+    float3 indirect = mix(float3(.0136f, .016f, .024f), float3(.012f, .0184f, .042f), N.z * .5f + .5f);
     float3 light = indirect * (.3f + .7f * ao) + bounceColor + key +
-                   difB * float3(.10f, .14f, .30f) * ao;
+                   difB * float3(.04f, .056f, .12f) * ao;
     float3 rr = safeUnit(R + localV(R, disk(rndB.zw) * rough * rough * 1.4f));
     float3 reflected = nightSky(R, rough);
     if (rough < .49f) {
@@ -357,7 +357,7 @@ float3 brightPass(float3 c) {
     // permanent flare.
     c = clamp(c, float3(0.f), float3(24.f));
     float p = max(c.x, max(c.y, c.z));
-    return p > 1.e-4f ? c * (max(p - .7f, 0.f) / p) : float3(0.f);
+    return p > 1.e-4f ? c * (max(p - .75f, 0.f) / p) : float3(0.f);
 }
 kernel void bloomDown(const device float4 *src [[buffer(0)]], device float4 *dst [[buffer(1)]],
                       constant Bloom &b [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {

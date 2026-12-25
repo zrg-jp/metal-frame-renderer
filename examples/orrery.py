@@ -72,9 +72,10 @@ def build(night=False):
     fire = material("FF6024", .19, .13, .5, .09)
     sky = material("CEE1E9", .61, emission=.15)
     if night:
-        # Only the central sphere emits. Emission of at least 0.5 makes it a lamp.
+        # Only the central sphere emits. Emission of at least 0.5 makes it a lamp. The lamp is amber
+        # and its light is bright enough to leave a warm pool on a mid-gray ground.
         fire = material("FF6024", .19, .13, .5)
-        sky = material("121B33", .45, 0, .25)
+        sky = material("A0A0AE", .7, 0, 0)
     blue = material("3453DF", .18, .18, .32)
 
     scene.add(disk(58, .1, .01), sky, fixed(0, 0, -.1))
@@ -85,7 +86,7 @@ def build(night=False):
     scene.add(ring(1.11, .013), gold, fixed(0, 0, .339))
     scene.add(disk(.36, .12, .048), ink, fixed(0, 0, .33))
     scene.add(disk(.068, 1.02, .024), gold, fixed(0, 0, .44))
-    lamp = material("FF9A4D", .3, 0, 0, emission=1) if night else fire
+    lamp = material("FFD27A", .3, 0, 0, emission=1.25) if night else fire
     scene.add(sphere(.603, 48), lamp, fixed(0, 0, 1.70))
     for i in range(24):
         a = i*tau/24

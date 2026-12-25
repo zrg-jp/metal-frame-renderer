@@ -490,7 +490,7 @@ class Rendering(Fixture):
         self.assertGreater(lamp[0], 200)
         self.assertGreater(min(lamp), 150)
         self.assertGreater(lamp[0], lamp[2] + 30)
-        self.assertGreater(limb[0], limb[1] + 40)
+        self.assertGreater(limb[0], limb[1] + 25)
         self.assertGreater(limb[0] - limb[2], lamp[0] - lamp[2] + 30)
         dial = mean(night, 80, 112, 74, 84)
         self.assertGreater(dial[0], dial[2] + 15)
@@ -553,7 +553,7 @@ class Rendering(Fixture):
         self.assertGreater(min(sum(p[:3]) for p in rows), 100)
         center = [sum(rows[y * 96 + x][:3]) for y in range(44, 52) for x in range(44, 52)]
         mean = sum(center) / len(center)
-        self.assertLess(max(abs(c - mean) for c in center), .1 * mean)
+        self.assertLess(max(abs(c - mean) for c in center), .15 * mean)
 
     def test_concurrent_resume(self):
         args = ("--resume", "--size", "320x180", self.path, self.output, 0)

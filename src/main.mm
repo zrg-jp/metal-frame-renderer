@@ -26,7 +26,7 @@ static void require(bool ok, const std::string &message, NSError *error = nil) {
 // Night bloom (renderer.metal, `Bloom`). Level k averages blocks of 2^(k+1) pixels of a 960-pixel
 // wide frame, scaled with the width, and is blurred by a Gaussian of a fixed size in its own pixels.
 constexpr int bloom_levels = 5;
-constexpr float bloom_weights[bloom_levels] = {.32f, .27f, .24f, .20f, .14f};
+constexpr float bloom_weights[bloom_levels] = {.40f, .30f, .24f, .19f, .13f};
 struct BloomParams {
     uint32_t size[4];
     uint32_t dim[bloom_levels][4];
