@@ -23,11 +23,23 @@ static void require(bool ok, const std::string &message, NSError *error = nil) {
         throw Error(message);
     }
 }
+// Night bloom (renderer.metal, `Bloom`). Level k averages blocks of 2^(k+1) pixels of a 960-pixel
+// wide frame, scaled with the width, and is blurred by a Gaussian of a fixed size in its own pixels.
+constexpr int bloom_levels = 5;
+constexpr float bloom_weights[bloom_levels] = {.40f, .30f, .24f, .19f, .13f};
+struct BloomParams {
+    uint32_t size[4];
+    uint32_t dim[bloom_levels][4];
+    float level[bloom_levels][4];
+    float blur[4];
+};
 class Renderer {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    Pipe pose, trace, finish;
+    Pipe pose, trace, finish, bloom_down, bloom_blur, bloom_sum;
     Buffer source, vertices, scratch, color, guides, output;
+    Buffer glow, scratch_level, dummy, levels[bloom_levels];
+    BloomParams bloom{};
     MTLPrimitiveAccelerationStructureDescriptor *descriptor;
     id<MTLAccelerationStructure> accel;
     size_t vertex_count = 0;
@@ -48,6 +60,36 @@ class Renderer {
         [pass dispatchThreads:MTLSizeMake(options.width, options.height, 1)
             threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
         [pass endEncoding];
+    }
+    void bloom_pass(id<MTLCommandBuffer> cmd, Pipe pipe, int k, float axis, Buffer in, Buffer out) {
+        bloom.size[3] = k;
+        bloom.blur[0] = bloom.level[k][2];
+        bloom.blur[1] = axis;
+        auto pass = [cmd computeCommandEncoder];
+        require(pass != nil, "could not encode bloom");
+        [pass setComputePipelineState:pipe];
+        [pass setBuffer:in offset:0 atIndex:0];
+        [pass setBuffer:out offset:0 atIndex:1];
+        [pass setBytes:&bloom length:sizeof(bloom) atIndex:2];
+        [pass dispatchThreads:MTLSizeMake(bloom.dim[k][0], bloom.dim[k][1], 1)
+            threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+        [pass endEncoding];
+    }
+    // The halo of the night lamps. It reads the accumulated HDR image and writes `glow`.
+    void encode_bloom(id<MTLCommandBuffer> cmd) {
+        for (int k = 0; k < bloom_levels; ++k) {
+            bloom_pass(cmd, bloom_down, k, 0, color, levels[k]);
+            bloom_pass(cmd, bloom_blur, k, 0, levels[k], scratch_level);
+            bloom_pass(cmd, bloom_blur, k, 1, scratch_level, levels[k]);
+        }
+        auto pass = [cmd computeCommandEncoder];
+        require(pass != nil, "could not encode bloom");
+        [pass setComputePipelineState:bloom_sum];
+        for (int k = 0; k < bloom_levels; ++k)
+            [pass setBuffer:levels[k] offset:0 atIndex:k];
+        [pass setBuffer:glow offset:0 atIndex:5];
+        [pass setBytes:&bloom length:sizeof(bloom) atIndex:6];
+        dispatch(pass);
     }
     void sample(id<MTLCommandBuffer> cmd, const Frame &frame, Camera &camera) {
         camera.lens = frame.lens;
@@ -106,12 +148,41 @@ class Renderer {
             return p;
         };
         pose = pipeline(@"pose");
+        bloom_down = pipeline(@"bloomDown");
+        bloom_blur = pipeline(@"bloomBlur");
+        bloom_sum = pipeline(@"bloomSum");
         trace = pipeline(@"trace");
         finish = pipeline(@"finish");
         size_t pixels = size_t(opt.width) * opt.height;
         color = allocate(pixels * 16);
         guides = allocate(pixels * 16);
         output = allocate(pixels * 4, MTLResourceStorageModeShared);
+        // Studio lighting binds a dummy buffer for the bloom slots that `finish` never reads.
+        dummy = allocate(16);
+        bloom.size[0] = opt.width;
+        bloom.size[1] = opt.height;
+        if (opt.night) {
+            bloom.size[2] = 1;
+            glow = allocate(pixels * 16);
+            float unit = opt.width / 960.f;
+            size_t largest = 0;
+            for (int k = 0; k < bloom_levels; ++k) {
+                float raw = float(2 << k) * unit, block = std::max(raw, 1.f);
+                uint32_t w = uint32_t(std::ceil(opt.width / block));
+                uint32_t h = uint32_t(std::ceil(opt.height / block));
+                bloom.dim[k][0] = w;
+                bloom.dim[k][1] = h;
+                bloom.level[k][0] = block;
+                bloom.level[k][1] = bloom_weights[k];
+                // A block narrower than a pixel cannot shrink further, so blur less instead.
+                bloom.level[k][2] = std::max(2.f * raw / block, .2f);
+                levels[k] = allocate(size_t(w) * h * 16);
+                largest = std::max(largest, size_t(w) * h * 16);
+            }
+            scratch_level = allocate(largest);
+        } else {
+            glow = dummy;
+        }
     }
     // Reuse the triangle stream, acceleration structure and scratch space for a shot.
     void set_mesh(const Mesh &mesh) {
@@ -146,6 +217,8 @@ class Renderer {
             else
                 sample(cmd, frame, camera);
         }
+        if (options.night)
+            encode_bloom(cmd);
         auto post = [cmd computeCommandEncoder];
         require(post != nil, "could not encode reconstruction");
         [post setComputePipelineState:finish];
@@ -153,6 +226,8 @@ class Renderer {
         [post setBuffer:guides offset:0 atIndex:1];
         [post setBuffer:output offset:0 atIndex:2];
         [post setBytes:&camera length:sizeof(camera) atIndex:3];
+        [post setBuffer:glow offset:0 atIndex:4];
+        [post setBytes:&bloom length:sizeof(bloom) atIndex:5];
         dispatch(post);
         [cmd commit];
         [cmd waitUntilCompleted];
