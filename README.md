@@ -35,6 +35,8 @@
 - **Built for sequences.** Select frames with ranges such as `0:180:15`,
   validate inputs with `--check` before committing GPU time, and continue an
   interrupted run with `--resume`. Existing images are never overwritten.
+- **Day and night lighting.** The default studio rig suits bright scenes.
+  `--lighting night` turns emissive objects into the lamps of a dark scene.
 - **A plain scene format.** Scenes are flat binary files. The renderer never
   loads scene-provided code. Write them with the bundled
   [Python writer](examples/scene.py) or from another language.
@@ -111,6 +113,7 @@ at least four digits, starting with `0000.png` for frame zero.
 | `--shutter F` | `0.25` | Shutter duration in frames, from 0 to 1 |
 | `--cut N` | none | Start a shot at N. Repeat to mark more cuts |
 | `--gate X,Y,S` | `0,0,1` | Shift the view right/down by X/Y and set its width to S, all in sensor widths |
+| `--lighting MODE` | `studio` | `studio` is the fixed rig. `night` lights the scene with its emissive objects. See [Night lighting](#night-lighting) |
 | `--resume` | off | Skip existing decodable PNGs of the requested dimensions |
 | `--check` | off | Validate requested inputs and required neighbors without starting Metal or writing images |
 
@@ -136,6 +139,30 @@ frame, the first file stays in place. With `--resume`, the other worker checks
 it before skipping. Assign disjoint ranges to avoid duplicate work. A forced
 exit may leave a `*.png.part.*` file. Remove it only once all writers have stopped.
 
+### Night lighting
+
+`--lighting night` replaces the studio rig with a dark sky and the objects of
+the scene itself. Every object whose emission strength is at least 0.5 is a
+lamp. The renderer fits a sphere around its geometry and lights the scene from
+that sphere with soft shadows. The lamp's color is its linear albedo times its
+emission strength. Up to four lamps are allowed per frame, and a fifth stops
+the run (also under `--check`). Objects with a smaller emission glow in their
+own color without lighting others. Lamps follow their transforms, so moving
+lamps work with motion blur. Without the option, emission only brightens an
+object, and the output is the same as before.
+
+The orrery has a night variant. Its central sphere is the lamp, and the camera
+and geometry are the same as by day.
+
+```sh
+python3 examples/orrery.py --night out/orbit-night
+build/mfr --lighting night --size 960x540 --samples 96 out/orbit-night out/night 0
+```
+
+Choose scene materials for the dark: night scenes usually want a dark ground
+and no self-glow other than the lamps. A lamp of a different shape than a
+sphere still lights the scene as a sphere of its bounding size.
+
 ## Make a scene
 
 Start with the [minimal triangle](docs/scene-format.md#one-triangle) or edit
@@ -145,7 +172,8 @@ mesh key for topology changes.
 
 ## Limitations
 
-- The lighting is a fixed studio rig. Scenes cannot define lights.
+- The lighting is a fixed studio rig, or with `--lighting night` the dark
+  sky and up to four spherical emissive lamps. Scenes define no other lights.
 - Surfaces are opaque, with a single glossy bounce.
 - There is no texture loader and no skeletal animation.
 - There is no CPU rendering backend. A Metal device with ray tracing support

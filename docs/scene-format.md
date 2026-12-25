@@ -79,7 +79,10 @@ exceed 0.00001.
 | 112 | Metallic weight, coat weight, emission strength, reserved (write 1) |
 
 Use roughness, metallic and coat values between 0 and 1 and a nonnegative
-emission strength. The Python writer converts six-digit sRGB colors to linear
+emission strength. Studio lighting only brightens an object by its emission.
+With `--lighting night`, an object whose emission strength is at least 0.5
+is also a lamp, up to four per frame (see
+[Night lighting](../README.md#night-lighting)). The Python writer converts six-digit sRGB colors to linear
 RGB. Its pose helper assumes a rigid rotation, so it can reuse that rotation
 for normals. For nonuniform scaling supply the correct normal matrix in a
 custom writer.
@@ -101,7 +104,7 @@ the center pose on that side. A malformed neighbor stops the run if read,
 even if its key differs. Use `--cut` for jumps and visibility changes.
 
 Linear interpolation can shrink a rapidly rotating object. Use closer keyframes
-or a shorter shutter for fast motion. The hard-coded lighting and 155-unit
+or a shorter shutter for fast motion. The studio lighting, the night sky and the 155-unit
 primary ray limit suit scenes a few units across, like the example.
 
 [Back to the command line](../README.md#command-line)

@@ -31,6 +31,7 @@ class Renderer {
     MTLPrimitiveAccelerationStructureDescriptor *descriptor;
     id<MTLAccelerationStructure> accel;
     size_t vertex_count = 0;
+    std::vector<Vec> bounds;
     const Options &options;
 
     Buffer allocate(size_t size, MTLResourceOptions mode = MTLResourceStorageModePrivate) {
@@ -79,6 +80,8 @@ class Renderer {
         [pass setBytes:&camera length:sizeof(camera) atIndex:3];
         [pass setBuffer:color offset:0 atIndex:4];
         [pass setBuffer:guides offset:0 atIndex:5];
+        auto lights = find_lights(frame, bounds, options.night);
+        [pass setBytes:&lights length:sizeof(lights) atIndex:6];
         dispatch(pass);
     }
 
@@ -113,6 +116,7 @@ class Renderer {
     // Reuse the triangle stream, acceleration structure and scratch space for a shot.
     void set_mesh(const Mesh &mesh) {
         vertex_count = mesh.vertices.size();
+        bounds = mesh.bounds;
         size_t bytes = vertex_count * sizeof(Vertex);
         source = upload(mesh.vertices.data(), bytes);
         vertices = allocate(bytes);
@@ -161,6 +165,7 @@ void run(const Options &opt) {
     std::unique_ptr<Renderer> gpu;
     std::string key;
     size_t required = 0;
+    std::vector<Vec> bounds;
     for (int i : opt.frames)
         @autoreleasepool {
             const auto name = stem(i);
@@ -171,19 +176,25 @@ void run(const Options &opt) {
             }
             auto start = std::chrono::steady_clock::now();
             Frame frame = read_frame(opt.scene, i).value();
+            std::optional<Mesh> mesh;
             if (frame.key != key) {
-                auto mesh = read_mesh(opt.scene, frame);
-                required = mesh.required_objects;
+                mesh = read_mesh(opt.scene, frame);
+                required = mesh->required_objects;
+                bounds = mesh->bounds;
+            }
+            require(frame.objects.size() >= required, "too few objects for mesh " + frame.key);
+            // Lamps are checked on every frame, and before the GPU starts.
+            find_lights(frame, bounds, opt.night);
+            if (mesh) {
                 key = frame.key;
                 if (!opt.check) {
                     if (!gpu) {
                         gpu = std::make_unique<Renderer>(opt);
                         fs::create_directories(opt.output);
                     }
-                    gpu->set_mesh(mesh);
+                    gpu->set_mesh(*mesh);
                 }
             }
-            require(frame.objects.size() >= required, "too few objects for mesh " + key);
             Neighbors neighbors(opt, i, frame);
             if (opt.check) {
                 std::cout << "valid " << name << " " << key << " (" << frame.objects.size()

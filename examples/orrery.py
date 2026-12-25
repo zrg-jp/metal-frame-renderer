@@ -1,4 +1,7 @@
-"""A clockwork solar system made entirely of surfaces of revolution."""
+"""A clockwork solar system made entirely of surfaces of revolution.
+
+By default the scene is lit for daylight. With --night the central sphere becomes a lamp:
+render with `mfr --lighting night` so that it lights the instrument."""
 import argparse
 from math import sin, cos, pi, tau
 from scene import Scene, dot, look_at, material, pose
@@ -60,14 +63,18 @@ def orbit(radius, rotation, start, rate):
     return motion
 
 
-def build():
-    scene = Scene("orrery")
+def build(night=False):
+    scene = Scene("orrery-night" if night else "orrery")
     porcelain = material("F5F1DF", .23, .03, .32)
     ink = material("132C43", .24, .38, .4)
     teal = material("008D92", .22, .25, .42)
     gold = material("FFB74F", .22, .66, .24)
     fire = material("FF6024", .19, .13, .5, .09)
     sky = material("CEE1E9", .61, emission=.15)
+    if night:
+        # Only the central sphere emits. Emission of at least 0.5 makes it a lamp.
+        fire = material("FF6024", .19, .13, .5)
+        sky = material("121B33", .45, 0, .25)
     blue = material("3453DF", .18, .18, .32)
 
     scene.add(disk(58, .1, .01), sky, fixed(0, 0, -.1))
@@ -78,7 +85,8 @@ def build():
     scene.add(ring(1.11, .013), gold, fixed(0, 0, .339))
     scene.add(disk(.36, .12, .048), ink, fixed(0, 0, .33))
     scene.add(disk(.068, 1.02, .024), gold, fixed(0, 0, .44))
-    scene.add(sphere(.603, 48), fire, fixed(0, 0, 1.70))
+    lamp = material("FF9A4D", .3, 0, 0, emission=1) if night else fire
+    scene.add(sphere(.603, 48), lamp, fixed(0, 0, 1.70))
     for i in range(24):
         a = i*tau/24
         scene.add(sphere(.024 if i%3 else .043, 6), gold if i%3 else ink,
@@ -105,10 +113,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory")
     parser.add_argument("--frames", type=int, default=1)
+    parser.add_argument("--night", action="store_true", help="make the central sphere a lamp")
     args = parser.parse_args()
     if not 1 <= args.frames <= 10000:
         parser.error("use 1 to 10000 frames")
     def camera(t):
         return look_at((.1, -9.4, 4.88), (0, 0, 1.09), 53.5, 36, 4)
 
-    build().save(args.directory, camera, args.frames)
+    build(args.night).save(args.directory, camera, args.frames)
