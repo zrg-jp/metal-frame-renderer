@@ -14,6 +14,11 @@ struct Camera {
     uint width, height, spp, mode;
     float4 gate;
 };
+// Night lighting only. info.x selects the mode and info.y counts the lamps.
+struct Lights {
+    float4 position[4], color[4];
+    uint4 info;
+};
 // Interpolating two object matrices can collapse an axis at a half turn.
 float3 safeUnit(float3 x) {
     float n2 = dot(x, x);
@@ -183,11 +188,100 @@ float3 illumination(primitive_acceleration_structure accel, const device State *
     return outColor +
            pow(edge, 3.f) * (.024f + coat * .34f) * saturate(N.z + .4f) * float3(.95f, 1.f, 1.15f);
 }
+// Night lighting (--lighting night): emissive objects are the only direct lights.
+// Each lamp is a sphere (center, radius in position) that radiates color.
+float3 nightSky(float3 d, float rough) {
+    float3 radiance = float3(.022f, .032f, .065f) + .05f * max(d.z, 0.f) * float3(.3f, .45f, 1.f);
+    // A faint cool strip high on the left keeps rim silhouettes from vanishing.
+    float blur = .02f + rough * rough * 1.4f;
+    float power = 1.f / (1.f + rough * rough * 8);
+    float3 a = safeUnit(float3(-.45f, -.6f, .66f));
+    float3 u = safeUnit(cross(a, float3(0, 0, 1)));
+    float3 v = cross(u, a);
+    float2 q = abs(float2(dot(d, u), dot(d, v))) - float2(.3f, .1f);
+    float strip = smoothstep(.25f, .65f, dot(d, a)) * (1.f - smoothstep(-blur, blur, max(q.x, q.y)));
+    return radiance + power * float3(.35f, .5f, 1.f) * strip;
+}
+float3 lampPower(constant Lights &lights, uint i, float3 P, float3 n, float lit) {
+    float3 v = lights.position[i].xyz - P;
+    float d2 = dot(v, v), r = lights.position[i].w;
+    return lights.color[i].rgb * (2.2f * lit * saturate(dot(n, v * rsqrt(d2))) /
+                                  (max(d2 - r * r * .5f, 0.f) + .3f));
+}
+float3 shadeReflectionNight(Hit hit, State m, float3 incoming, constant Lights &lights) {
+    float3 base = m.albedo.rgb;
+    if (m.surf.z >= .5f)
+        return base * m.surf.z;
+    float3 direct = float3(.03f, .04f, .08f);
+    for (uint i = 0; i < lights.info.y; i++)
+        direct += lampPower(lights, i, hit.p, hit.n, 1.f);
+    return base * direct +
+           nightSky(reflect(incoming, hit.n), m.albedo.w) * (.04f + base * m.surf.x * .75f);
+}
+float3 illuminationNight(primitive_acceleration_structure accel, const device State *mat,
+                         const device Vertex *verts, constant Lights &lights, Hit h,
+                         float3 direction, float4 rnd, float4 rndB) {
+    float3 N = h.n, P = h.p + N * .00055f, V = -direction;
+    State m = mat[h.idx];
+    float3 base = m.albedo.rgb;
+    float rough = m.albedo.w, metal = m.surf.x, coat = m.surf.y;
+    if (m.surf.z >= .5f) // a lamp, brighter at its center than at the limb
+        return base * m.surf.z * mix(.62f, 1.18f, pow(saturate(dot(N, V)), .8f));
+    float edge = 1.f - saturate(abs(dot(N, V)));
+    float3 R = reflect(direction, N);
+    float blur = sq(rough) + .027f;
+    // Each lamp casts one soft shadow ray toward a point on its visible cap.
+    float3 key = 0, glint = 0;
+    for (uint i = 0; i < lights.info.y; i++) {
+        float3 C = lights.position[i].xyz;
+        float r = lights.position[i].w;
+        float3 toC = safeUnit(C - P);
+        float2 dk = .9f * disk((i & 1) ? rnd.zw : rnd.xy);
+        float3 sp = C + r * safeUnit(-toC * sqrt(max(1.f - dot(dk, dk), .01f)) + localV(toC, dk));
+        float3 toS = safeUnit(sp - P);
+        float lit = saturate(dot(N, toC) * .94f + .02f);
+        if (lit > 0 && blocked(accel, P, toS, max(length(sp - P) - .03f, .01f)))
+            lit = 0;
+        key += lampPower(lights, i, P, N, lit);
+        // The glossy highlight of a lamp on surfaces too rough for the traced bounce.
+        glint += lights.color[i].rgb * (lit > 0 ? pow(saturate(dot(R, toS)), 2.2f / blur) : 0.f);
+    }
+    float3 A = localV(N, disk(rndB.xy)) + N * sqrt(1 - rndB.y);
+    Hit occ = nearest(accel, verts, P, A, 2.31f);
+    float ao = occ.d < 0 ? 1.f : 1.f - .92f * exp(-2.25f * occ.d);
+    float3 bounceColor = float3(0);
+    if (occ.d >= 0) {
+        State om = mat[occ.idx];
+        bounceColor = om.albedo.rgb * (1 - ao) * (om.surf.z >= .5f ? om.surf.z * .5f : .05f);
+    }
+    float3 L2 = safeUnit(float3(-.3f, .78f, .6f));
+    float difB = saturate(dot(N, L2) * .6f + .4f);
+    float3 indirect = mix(float3(.034f, .040f, .060f), float3(.030f, .046f, .105f), N.z * .5f + .5f);
+    float3 light = indirect * (.3f + .7f * ao) + bounceColor + key +
+                   difB * float3(.10f, .14f, .30f) * ao;
+    float3 rr = safeUnit(R + localV(R, disk(rndB.zw) * rough * rough * 1.4f));
+    float3 reflected = nightSky(R, rough);
+    if (rough < .49f) {
+        Hit h2 = nearest(accel, verts, P, rr, 6.1f);
+        if (h2.d > 0)
+            reflected = mix(reflected, shadeReflectionNight(h2, mat[h2.idx], rr, lights), .88f);
+    } else {
+        reflected += glint * .176f;
+    }
+    float3 F = mix(float3(.037f + .021f * coat), base, metal);
+    float grazing = pow(1 - saturate(dot(N, V)), 5.f);
+    F = mix(F, float3(1), grazing * (1 - rough * .76f));
+    float3 outColor = base * (1 - metal) * light * (1 - F) + reflected * F * (.71f + .24f * ao) +
+                      base * m.surf.z;
+    return outColor + pow(edge, 3.f) * (.01f + coat * .12f) * saturate(N.z + .4f) *
+                          float3(.4f, .55f, 1.f);
+}
 // Each shutter pass uses a disjoint portion of the same sample sequence.
 kernel void trace(primitive_acceleration_structure accel [[buffer(0)]],
                   const device State *mat [[buffer(1)]], const device Vertex *vert [[buffer(2)]],
                   constant Camera &c [[buffer(3)]], device float4 *out [[buffer(4)]],
-                  device float4 *guide [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
+                  device float4 *guide [[buffer(5)]], constant Lights &lights [[buffer(6)]],
+                  uint2 id [[thread_position_in_grid]]) {
     uint index = id.x + id.y * c.width;
     float2 res = float2(c.width, c.height);
     float3 rgb = 0, normal = 0;
@@ -214,9 +308,10 @@ kernel void trace(primitive_acceleration_structure accel [[buffer(0)]],
         if (h.d > 0) {
             normal += h.n;
             depth += h.d;
-            rgb += illumination(accel, mat, vert, h, d, b, e);
+            rgb += lights.info.x ? illuminationNight(accel, mat, vert, lights, h, d, b, e)
+                                 : illumination(accel, mat, vert, h, d, b, e);
         } else {
-            rgb += float3(.78f, .84f, .96f);
+            rgb += lights.info.x ? nightSky(d, .3f) : float3(.78f, .84f, .96f);
             depth += 120;
         }
     }

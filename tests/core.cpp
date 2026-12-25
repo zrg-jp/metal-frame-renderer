@@ -22,6 +22,7 @@ static void settings() {
     expect(defaults.width == 1280 && defaults.height == 720 && defaults.samples == 16 &&
                defaults.exposures == 1 && defaults.shutter == .25f,
            "default image and shutter settings");
+    expect(!defaults.night, "studio lighting is the default");
     expect(defaults.gate[0] == 0 && defaults.gate[1] == 0 && defaults.gate[2] == 1 &&
                defaults.cuts.empty() && !defaults.resume && !defaults.check,
            "default gate, cuts and mode");
@@ -39,6 +40,20 @@ static void settings() {
            "literal directories and resume mode");
     expect(opt.cuts == std::set<int>{2, 8} && opt.frames == std::vector<int>{9, 0, 3, 6},
            "cut and frame selection");
+}
+
+static void lighting() {
+    expect(!options({"mfr", "--lighting", "studio", "s", "o", "0"}).night, "studio lighting");
+    expect(options({"mfr", "--lighting", "night", "s", "o", "0"}).night, "night lighting");
+    for (const char *bad : {"Night", "", "day", "night,studio"}) {
+        bool rejected = false;
+        try {
+            options({"mfr", "--lighting", bad, "s", "o", "0"});
+        } catch (const Error &) {
+            rejected = true;
+        }
+        expect(rejected, "unknown lighting mode");
+    }
 }
 
 static Frame card() {
@@ -102,10 +117,51 @@ static void neighbors(const std::string &dir) {
     expect(!counts.before && !counts.after, "a different object count must hold the center pose");
 }
 
+// Lamps are objects with emission of at least 0.5. The bounding sphere follows the object pose.
+static void lamps() {
+    Frame frame = card();
+    // Two vertices of a unit-radius sphere centered at local (1, 0, 0).
+    std::vector<Vertex> corners = {{{0, 0, 0, 0}, {1, 0, 0, 0}}, {{2, 0, 0, 0}, {1, 0, 0, 0}},
+                                   {{1, 1, 0, 0}, {1, 0, 0, 0}}, {{1, -1, 0, 0}, {1, 0, 0, 0}}};
+    auto bounds = bounding_spheres(corners, 2);
+    expect(bounds[0] == Vec{1, 0, 0, 1} && bounds[1][3] < 0, "bounds of used and unused objects");
+
+    auto &obj = frame.objects[0];
+    obj.albedo = {1, .5f, .25f, .3f};
+    obj.surface = {0, 0, .49f, 1};
+    expect(find_lights(frame, bounds, true).info[1] == 0, "dim emission is not a lamp");
+    obj.surface[2] = 2;
+    expect(find_lights(frame, bounds, false).info == std::array<uint32_t, 4>{},
+           "studio lighting has no lamps");
+    obj.transform = {Vec{0, -2, 0, 1}, Vec{2, 0, 0, 2}, Vec{0, 0, 2, 3}};
+    auto lights = find_lights(frame, bounds, true);
+    expect(lights.info[0] == 1 && lights.info[1] == 1, "one lamp");
+    // Local (1, 0, 0) maps to (1, 2 + 2, 3). The largest column scale is 2.
+    expect(lights.position[0] == Vec{1, 4, 3, 2}, "lamp center and radius follow the pose");
+    expect(lights.color[0] == Vec{2, 1, .5f, 0}, "lamp color is albedo times emission");
+
+    for (int i = 0; i < 3; ++i)
+        frame.objects.push_back(frame.objects[0]);
+    bounds.assign(4, Vec{0, 0, 0, 1});
+    expect(find_lights(frame, bounds, true).info[1] == 4, "four lamps are allowed");
+    frame.objects.push_back(frame.objects[0]);
+    bounds.push_back(Vec{0, 0, 0, 1});
+    bool rejected = false;
+    try {
+        find_lights(frame, bounds, true);
+    } catch (const Error &) {
+        rejected = true;
+    }
+    expect(rejected, "five lamps are rejected");
+    expect(find_lights(frame, bounds, false).info[1] == 0, "studio lighting ignores emission");
+}
+
 int main(int argc, char **argv) {
     try {
         expect(argc == 2, "expected a scene directory from the test fixture");
         settings();
+        lighting();
+        lamps();
         motion();
         neighbors(argv[1]);
     } catch (const std::exception &error) {

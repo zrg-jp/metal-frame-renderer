@@ -38,8 +38,16 @@ struct Camera {
     uint32_t width, height, samples, pass;
     Vec gate;
 };
+// Night lighting. The layout matches `Lights` in renderer.metal.
+constexpr size_t max_lamps = 4;
+constexpr float lamp_emission = .5f;
+struct Lights {
+    std::array<Vec, max_lamps> position, color;
+    std::array<uint32_t, 4> info;
+};
 static_assert(sizeof(Vertex) == 32 && sizeof(Object) == 128 && sizeof(Lens) == 64);
 static_assert(sizeof(Camera) == 96 && offsetof(Camera, gate) == 80);
+static_assert(sizeof(Lights) == 144);
 struct Frame {
     std::string key;
     Lens lens;
@@ -47,6 +55,8 @@ struct Frame {
 };
 struct Mesh {
     std::vector<Vertex> vertices;
+    // Local bounding sphere per object index: center XYZ, radius. Radius -1 marks no geometry.
+    std::vector<Vec> bounds;
     size_t required_objects = 0;
 };
 
@@ -151,6 +161,30 @@ inline std::optional<Frame> read_frame(const fs::path &dir, int index, bool opti
     return f;
 }
 
+inline std::vector<Vec> bounding_spheres(const std::vector<Vertex> &vertices, size_t objects) {
+    constexpr float big = 1e30f;
+    std::vector<Vec> lo(objects, {big, big, big, 0}), hi(objects, {-big, -big, -big, 0});
+    for (const auto &v : vertices)
+        for (int k = 0; k < 3; ++k) {
+            auto id = size_t(v.p[3]);
+            lo[id][k] = std::min(lo[id][k], v.p[k]);
+            hi[id][k] = std::max(hi[id][k], v.p[k]);
+        }
+    std::vector<Vec> spheres(objects, {0, 0, 0, -1});
+    for (size_t i = 0; i < objects; ++i)
+        if (lo[i][0] <= hi[i][0])
+            for (int k = 0; k < 3; ++k)
+                spheres[i][k] = (lo[i][k] + hi[i][k]) / 2;
+    for (const auto &v : vertices) {
+        auto &s = spheres[size_t(v.p[3])];
+        float d2 = 0;
+        for (int k = 0; k < 3; ++k)
+            d2 += (v.p[k] - s[k]) * (v.p[k] - s[k]);
+        s[3] = std::max(s[3], std::sqrt(d2));
+    }
+    return spheres;
+}
+
 inline Mesh read_mesh(const fs::path &dir, const Frame &frame) {
     Input in(dir / (frame.key + ".mesh"));
     size_t triangles = in.count(0, 3 * sizeof(Vertex), 512u << 20);
@@ -170,7 +204,40 @@ inline Mesh read_mesh(const fs::path &dir, const Frame &frame) {
             throw Error("zero vertex normal");
         mesh.required_objects = std::max(mesh.required_objects, size_t(id) + 1);
     }
+    mesh.bounds = bounding_spheres(mesh.vertices, mesh.required_objects);
     return mesh;
+}
+
+// Every object with emission of at least `lamp_emission` and geometry is a spherical lamp.
+// The radiance is its linear albedo times the emission strength.
+inline Lights find_lights(const Frame &frame, const std::vector<Vec> &bounds, bool night) {
+    Lights lights{};
+    lights.info[0] = night;
+    if (!night)
+        return lights;
+    for (size_t i = 0; i < std::min(frame.objects.size(), bounds.size()); ++i) {
+        const auto &obj = frame.objects[i];
+        const auto &s = bounds[i];
+        if (obj.surface[2] < lamp_emission || s[3] < 0)
+            continue;
+        if (lights.info[1] == max_lamps)
+            throw Error("night lighting supports at most 4 lamps (objects with emission >= 0.5)");
+        auto &at = lights.position[lights.info[1]];
+        float scale = 0;
+        for (int row = 0; row < 3; ++row) {
+            at[row] = obj.transform[row][0] * s[0] + obj.transform[row][1] * s[1] +
+                      obj.transform[row][2] * s[2] + obj.transform[row][3];
+            float column = 0;
+            for (int k = 0; k < 3; ++k)
+                column += obj.transform[k][row] * obj.transform[k][row];
+            scale = std::max(scale, column);
+        }
+        at[3] = s[3] * std::sqrt(scale);
+        for (int k = 0; k < 3; ++k)
+            lights.color[lights.info[1]][k] = obj.albedo[k] * obj.surface[2];
+        ++lights.info[1];
+    }
+    return lights;
 }
 
 inline Vec mix(const Vec &a, const Vec &b, float f) {

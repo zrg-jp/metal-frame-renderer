@@ -17,6 +17,7 @@ Put options first. Use -- before SCENE for paths starting with a dash.
   --shutter F          Shutter duration in frames (0..1, default 0.25)
   --cut N              Start a new shot at frame N (repeatable)
   --gate X,Y,S         Sensor offset right/down and width (default 0,0,1)
+  --lighting MODE      studio (default) or night: emissive objects light the scene
   --resume             Skip valid matching PNGs, stop on damage or wrong size
   --check              Validate all requested inputs without a GPU
   --help               Print this message
@@ -28,7 +29,7 @@ struct Options {
     uint32_t width = 1280, height = 720, samples = 16, exposures = 1;
     float shutter = .25f;
     Vec gate = {0, 0, 1, 0};
-    bool check = false, resume = false, help = false;
+    bool check = false, resume = false, help = false, night = false;
 };
 
 inline std::vector<std::string> split(const std::string &s, char sep) {
@@ -96,6 +97,11 @@ inline Options parse(int argc, char **argv) {
             if (v.size() != 3)
                 throw Error("expected X,Y,S");
             opt.gate = {real(v[0], -16, 16), real(v[1], -16, 16), real(v[2], .001f, 16), 0};
+        } else if (flag == "--lighting") {
+            auto mode = value();
+            if (mode != "studio" && mode != "night")
+                throw Error("invalid lighting: " + mode);
+            opt.night = mode == "night";
         } else if (flag == "--") {
             literal_paths = true;
             break;
