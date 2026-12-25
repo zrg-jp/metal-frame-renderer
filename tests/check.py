@@ -551,9 +551,13 @@ class Rendering(Fixture):
         self.assertTrue(all(p[3] == 255 for p in rows))
         # No black or white speckle anywhere.
         self.assertGreater(min(sum(p[:3]) for p in rows), 100)
-        center = [sum(rows[y * 96 + x][:3]) for y in range(44, 52) for x in range(44, 52)]
-        mean = sum(center) / len(center)
-        self.assertLess(max(abs(c - mean) for c in center), .15 * mean)
+        # The floor under the lamp shades smoothly, so compare each pixel with its neighbors rather
+        # than with the mean. A NaN or a 0 * inf falloff would stand out by far more than this.
+        grid = [[sum(rows[y * 96 + x][:3]) for x in range(44, 52)] for y in range(44, 52)]
+        mean = sum(map(sum, grid)) / 64
+        steps = [abs(grid[y][x] - grid[y + dy][x + dx]) for y in range(7) for x in range(7)
+                 for dx, dy in ((1, 0), (0, 1))]
+        self.assertLess(max(steps), .1 * mean)
 
     def test_concurrent_resume(self):
         args = ("--resume", "--size", "320x180", self.path, self.output, 0)

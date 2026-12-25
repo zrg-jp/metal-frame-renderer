@@ -274,9 +274,9 @@ float3 illuminationNight(primitive_acceleration_structure accel, const device St
     }
     float3 L2 = safeUnit(float3(-.3f, .78f, .6f));
     float difB = saturate(dot(N, L2) * .6f + .4f);
-    float3 indirect = mix(float3(.0136f, .016f, .024f), float3(.012f, .0184f, .042f), N.z * .5f + .5f);
+    float3 indirect = mix(float3(.0102f, .012f, .018f), float3(.009f, .0138f, .0315f), N.z * .5f + .5f);
     float3 light = indirect * (.3f + .7f * ao) + bounceColor + key +
-                   difB * float3(.04f, .056f, .12f) * ao;
+                   difB * float3(.02f, .028f, .06f) * ao;
     float3 rr = safeUnit(R + localV(R, disk(rndB.zw) * rough * rough * 1.4f));
     float3 reflected = nightSky(R, rough);
     if (rough < .49f) {

@@ -75,7 +75,7 @@ def build(night=False):
         # Only the central sphere emits. Emission of at least 0.5 makes it a lamp. The lamp is amber
         # and its light is bright enough to leave a warm pool on a mid-gray ground.
         fire = material("FF6024", .19, .13, .5)
-        sky = material("A0A0AE", .7, 0, 0)
+        sky = material("B4AEA6", .95, 0, 0)
     blue = material("3453DF", .18, .18, .32)
 
     scene.add(disk(58, .1, .01), sky, fixed(0, 0, -.1))
