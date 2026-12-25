@@ -1,7 +1,7 @@
 # ADR-20261225-1845 — Night lighting from emissive scene objects
 
 - Date: 2026-12-25
-- Status: proposed
+- Status: accepted
 - Level: 3
 - Deciders: AI coding assistant
 
@@ -50,15 +50,15 @@ only strong emitters as lamps keeps weak glows (such as the studio orrery's
 ## Verification
 
 On an Apple M3, `make test` (2 core tests and 24 input tests) and
-`make test-gpu` (5 rendering tests) pass. Studio output of the orrery was
+`make test-gpu` (7 rendering tests, including a night frame with no lamp, a hollow ring lamp and rejection of a fifth lamp before any GPU work) pass. Studio output of the orrery was
 compared byte for byte with a build of the commit before this change in three
 configurations: 960×540 at 96 samples, 320×180 with three exposures and a full
 shutter, and 180×320 with a shifted gate. All were identical, with and without
 an explicit `--lighting studio`. Two renders of the night frame at 960×540 and
-96 samples have the same SHA-256 `2e1fa45f…b547b5`. The night image shows a dark
+96 samples have the same SHA-256 `8703cc6a…9c61a7` (511,825 bytes). The night image shows a dark
 blue sky, a warm lamp and a warm lit dial, from the same camera as the day
 image. A ring-shaped lamp, whose bounding sphere contains the surfaces it lights,
 renders without black or non-finite pixels. This is one scene family on one GPU
 and says nothing about other hardware.
 
-Independent review is pending. The status stays `proposed` until it is done.
+Two rounds of independent review passed; the findings of the first round were fixed and the second raised only this status and verification-figure update.

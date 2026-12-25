@@ -7,4 +7,4 @@
 | [ADR-20261220-1844](20261220-1844-renderer-specification.md) | Documenting renderer behavior with decision tables (日本語) | accepted | 2026-12-20 |
 | [ADR-20261220-2243](20261220-2243-ci.md) | Continuous integration without a GPU requirement | accepted | 2026-12-20 |
 | [ADR-20261220-2329](20261220-2329-readme-layout.md) | README layout following well-known CLI projects (日本語) | proposed | 2026-12-20 |
-| [ADR-20261225-1845](20261225-1845-night-lighting.md) | Night lighting from emissive scene objects | proposed | 2026-12-25 |
+| [ADR-20261225-1845](20261225-1845-night-lighting.md) | Night lighting from emissive scene objects | accepted | 2026-12-25 |
