@@ -199,6 +199,8 @@ class Renderer {
         geometry.opaque = YES;
         descriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
         descriptor.geometryDescriptors = @[ geometry ];
+        if (@available(macOS 26.0, *))
+            descriptor.usage = MTLAccelerationStructureUsagePreferFastIntersection;
         auto sizes = [device accelerationStructureSizesWithDescriptor:descriptor];
         scratch = allocate(std::max<NSUInteger>(sizes.buildScratchBufferSize, 1));
         accel = [device newAccelerationStructureWithSize:sizes.accelerationStructureSize];
