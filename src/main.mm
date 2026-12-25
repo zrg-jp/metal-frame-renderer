@@ -124,7 +124,16 @@ class Renderer {
         [pass setBuffer:guides offset:0 atIndex:5];
         auto lights = find_lights(frame, bounds, options.night);
         [pass setBytes:&lights length:sizeof(lights) atIndex:6];
-        dispatch(pass);
+        // ADR-20261226-0042. The grid depth spans the samples of one
+        // pixel. Only use a full SIMD group when each lane can trace
+        // at least two samples and all lanes have equal work.
+        if (trace.threadExecutionWidth == 32 && options.samples >= 64 && options.samples % 32 == 0) {
+            [pass dispatchThreads:MTLSizeMake(options.width, options.height, 32)
+                threadsPerThreadgroup:MTLSizeMake(1, 1, 32)];
+            [pass endEncoding];
+        } else {
+            dispatch(pass);
+        }
     }
 
   public:

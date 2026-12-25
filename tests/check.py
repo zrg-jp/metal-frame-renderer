@@ -568,6 +568,20 @@ class Rendering(Fixture):
         self.assertEqual(list(self.output.iterdir()), [self.output / "0000.png"])
         self.assertEqual(self.invoke(*args), "skip 0000\n")
 
+    def test_sample_batches(self):
+        # The same 128 samples in each case. Zero shutter keeps the scene
+        # fixed, so only the order of floating-point additions may differ.
+        args = ("--size", "123x69", "--shutter", 0)
+        self.invoke(*args, "--samples", 32, "--exposures", 4, self.path, self.output, 0)
+        reference = list(pixels(self.output / "0000.png", 123, 69))
+        for samples, exposures in ((64, 2), (128, 1)):
+            with self.subTest(samples=samples):
+                out = self.path / str(samples)
+                self.invoke(*args, "--samples", samples, "--exposures", exposures, self.path, out, 0)
+                result = pixels(out / "0000.png", 123, 69)
+                diff = (abs(x - y) for p, q in zip(reference, result) for x, y in zip(p, q))
+                self.assertLessEqual(max(diff), 1)
+
     def test_shutter_cut(self):
         args = ("--size", "160x90", "--samples", 8, "--exposures", 2, self.path)
         self.invoke("--shutter", 1, *args, self.output, 0)

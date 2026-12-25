@@ -299,7 +299,8 @@ kernel void trace(primitive_acceleration_structure accel [[buffer(0)]],
                   const device State *mat [[buffer(1)]], const device Vertex *vert [[buffer(2)]],
                   constant Camera &c [[buffer(3)]], device float4 *out [[buffer(4)]],
                   device float4 *guide [[buffer(5)]], constant Lights &lights [[buffer(6)]],
-                  uint2 id [[thread_position_in_grid]]) {
+                  uint3 tid [[thread_position_in_grid]], uint3 grid [[threads_per_grid]]) {
+    uint2 id = tid.xy;
     uint index = id.x + id.y * c.width;
     float2 res = float2(c.width, c.height);
     float3 rgb = 0, normal = 0;
@@ -310,7 +311,9 @@ kernel void trace(primitive_acceleration_structure accel [[buffer(0)]],
                           pixelNoise(index * 11 + 8), pixelNoise(index * 11 + 9));
     float4 seed3 = float4(pixelNoise(index * 11 + 10), pixelNoise(index * 11 + 11),
                           pixelNoise(index * 11 + 5), pixelNoise(index * 11 + 13));
-    for (uint i = c.mode * c.spp; i < (c.mode + 1) * c.spp; i++) {
+    // ADR-20261226-0042. Interleave the same exposure's samples across
+    // the depth of the grid (one thread or one SIMD group per pixel).
+    for (uint i = c.mode * c.spp + tid.z; i < (c.mode + 1) * c.spp; i += grid.z) {
         float4 a = fract(seed1 + float(i) * float4(.75487767f, .56984029f, .38196601f, .8191725f));
         float4 b = fract(seed2 + float(i) * float4(.655315f, .2467972f, .75487767f, .56984029f));
         float4 e = fract(seed3 + float(i) * float4(.75487767f, .56984029f, .655315f, .2467972f));
@@ -332,6 +335,14 @@ kernel void trace(primitive_acceleration_structure accel [[buffer(0)]],
             rgb += lights.info.x ? nightSky(d, .3f) : float3(.78f, .84f, .96f);
             depth += 120;
         }
+    }
+    if (grid.z > 1) {
+        rgb = simd_sum(rgb);
+        normal = simd_sum(normal);
+        depth = simd_sum(depth);
+        // Only one lane reads and updates the previous exposure.
+        if (tid.z != 0)
+            return;
     }
     float4 sample = float4(rgb / float(c.spp), 1);
     float4 G = float4(normal, depth) / float(c.spp);
