@@ -13,7 +13,7 @@ PROGRAM = ROOT / "build/mfr"
 CORE_PROGRAM = ROOT / "build/test-core"
 sys.path.insert(0, str(ROOT / "examples"))
 from scene import Scene, look_at, material, pose
-from orrery import ring
+from orrery import ring, sphere
 
 
 def card():
@@ -484,15 +484,44 @@ class Rendering(Fixture):
         self.assertGreater(min(sky_day), 150)
         self.assertLess(max(sky_night), 80)
         self.assertGreater(sky_night[2], sky_night[0])
-        # The central lamp is warm and bright. The dial it lights is warm as well.
-        lamp = mean(night, 88, 104, 28, 48)
+        # The central lamp is bright and warm. Its center is a hot cream, while its limb keeps the
+        # more saturated orange of the material. The dial it lights is warm as well.
+        lamp, limb = mean(night, 88, 104, 28, 48), mean(night, 80, 84, 34, 42)
         self.assertGreater(lamp[0], 200)
-        self.assertGreater(lamp[0], lamp[1] + 40)
-        self.assertGreater(lamp[1], lamp[2] + 40)
+        self.assertGreater(min(lamp), 150)
+        self.assertGreater(lamp[0], lamp[2] + 30)
+        self.assertGreater(limb[0], limb[1] + 40)
+        self.assertGreater(limb[0] - limb[2], lamp[0] - lamp[2] + 30)
         dial = mean(night, 80, 112, 74, 84)
         self.assertGreater(dial[0], dial[2] + 15)
         # Away from the lamp, the ground stays darker than the dial.
         self.assertLess(sum(mean(night, 20, 60, 90, 104)), sum(dial))
+
+    def test_night_bloom(self):
+        # A lamp glows into the empty sky around it. The same scene with a non-emitting sphere
+        # shows no such halo, and the far corner is the same with or without the lamp.
+        def render(name, emission):
+            scene = Scene(name)
+            scene.add(sphere(.5, 24), material("FF9A4D", .3, 0, 0, emission), lambda t: pose())
+            scene.save(self.path / name, lambda t: look_at((0, -4, 0), (0, 0, 0), 36, 36))
+            self.invoke("--size", "128x128", "--samples", 32, "--lighting", "night",
+                        self.path / name, self.path / (name + "-out"), 0)
+            rows = list(pixels(self.path / (name + "-out") / "0000.png", 128, 128))
+            self.assertTrue(all(p[3] == 255 for p in rows))
+            return rows
+
+        lamp, dark = render("lamp", 1.5), render("dark", 0)
+        # The sphere covers about 16 pixels around the center. Read the sky 6 pixels past its edge.
+        near_lamp, near_dark = lamp[64 * 128 + 86], dark[64 * 128 + 86]
+        self.assertGreater(near_lamp[0], near_dark[0] + 25)
+        self.assertGreater(near_lamp[0], near_lamp[2])  # warm, where the sky is blue
+        self.assertGreater(near_dark[2], near_dark[0])
+        self.assertLess(max(near_dark[:3]), 80)
+        # The halo fades smoothly with distance, and the far corner is untouched.
+        halo = [lamp[64 * 128 + x][0] for x in range(84, 124, 4)]
+        self.assertTrue(all(a >= b - 1 for a, b in zip(halo, halo[1:])), halo)
+        for c in range(3):
+            self.assertAlmostEqual(lamp[3 * 128 + 3][c], dark[3 * 128 + 3][c], delta=4)
 
     def test_night_without_lamps(self):
         # With no emissive object, night lighting still draws the sky and the dim ambient scene.

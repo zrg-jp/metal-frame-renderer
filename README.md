@@ -148,8 +148,12 @@ that sphere with soft shadows. The lamp's color is its linear albedo times its
 emission strength. Up to four lamps are allowed per frame, and a fifth stops
 the run (also under `--check`). Objects with a smaller emission glow in their
 own color without lighting others. Lamps follow their transforms, so moving
-lamps work with motion blur. Without the option, emission only brightens an
-object, and the output is the same as before.
+lamps work with motion blur. A lamp looks incandescent: its limb keeps the warm
+material color and its center heats up toward cream, and a soft bloom spreads
+the bright parts of the image into the surrounding dark. The bloom scales with
+the image width, adds tens of milliseconds at 960×540 and runs only in night mode.
+Without the option, emission only brightens an object, and the output is the
+same as before.
 
 The orrery has a night variant. Its central sphere is the lamp, and the camera
 and geometry are the same as by day.

@@ -211,7 +211,8 @@ F 値が正なら、半径 `0.0005 × 焦点距離(mm) / F値` の円盤上に�
 | 灯りの形 | 局所座標の頂点から求めた外接球。中心と半径に物体の姿勢を掛け、半径は 3×3 部分の最大の列の長さで拡大する |
 | 灯りの色と強さ | 線形アルベド × 発光強度。距離の二乗と、面の法線と灯りの方向の余弦（1 乗）で弱まる。灯りに背を向けた面には影の光線を飛ばさず、向いた面では各サンプルが球の可視側から 1 点を選んで影の光線を 1 本飛ばす |
 | 数 | 1 フレーム 4 つまで。5 つ目で `night lighting supports at most 4 lamps` となる。`--check` でも同じ判定をし、`studio` では数えない |
-| 灯りの外観 | 色は発光強度とアルベドで決まり、中心が縁より明るい。粗さと金属度は使わない |
+| 灯りの外観 | 色は発光強度とアルベドで決まる。縁は材質の暖色のままで、中心にかけて白熱したクリーム色（アルベドと無関係な固定の暖白色を発光強度で加える）へ明るくなり、フィルム曲線で圧縮される。粗さと金属度は使わない |
+| ブルーム | `night` だけで、全サンプルを足し合わせた後の HDR 画像に光の滲みを加える。赤緑青の最大成分が 0.7 を超えた分（各成分は 24 で打ち切り）を 5 段へ平均し（段のブロックは幅 960 画素で 2・4・8・16・32 画素、画像の幅に比例。1 画素より小さくなる小画像ではブロックを 1 画素にしてぼかしを弱める）、各段を標準偏差 2 画素（その段の画素単位）のガウスぼかしにして重み 0.32・0.27・0.24・0.20・0.14 で足す。足した後にフィルム曲線と再構成を通る。灯りがなくても高輝度の反射は滲む。最大成分が 0.7 以下なら何も足さない。`studio` では実行しない |
 | 灯りでない発光体 | 0.5 未満の発光は自分の色を足すだけで、他の物体を照らさない |
 | 環境 | 暗い青い夜空の背景と環境光、ワールド空間の固定方向（既定のカメラでは左上）にある淡い寒色の帯。カメラを動かすと帯の見える位置も動く。どちらもシーンから変えられない |
 
@@ -278,12 +279,12 @@ F 値が正なら、半径 `0.0005 × 焦点距離(mm) / F値` の円盤上に�
 | 確認する性質 | 実装の入口 | 代表的な検査 |
 | --- | --- | --- |
 | 選択順、重複、オプションの位置 | [parse](../src/options.hpp#L61-L143) | `test_selection`、`test_options`、`test_option_order_and_literal_paths` |
-| 状態、三角形、再利用時の物体数 | [read_frame / read_mesh](../src/scene.hpp#L117-L210)、[run](../src/main.mm#L164-L212) | `test_state_fields`、`test_geometry`、`test_cached_geometry_requires_enough_objects` |
-| カットによる読込と補間の停止 | [Neighbors](../src/options.hpp#L145-L161)、[interpolate](../src/scene.hpp#L250-L267)、[render](../src/main.mm#L136-L161) | `test_cut_stops_neighbor_reads`、`test_shutter_cut` |
-| 投影と出力画素の位置 | [pose](../src/renderer.metal#L27-L35)、[trace](../src/renderer.metal#L289-L335)、[finish](../src/renderer.metal#L336-L361) | [投影の数値比較](adr/experiments/20261220-0514/gate.py)、`test_shifted_portrait`、`test_projection_and_resume` |
+| 状態、三角形、再利用時の物体数 | [read_frame / read_mesh](../src/scene.hpp#L117-L210)、[run](../src/main.mm#L239-L287) | `test_state_fields`、`test_geometry`、`test_cached_geometry_requires_enough_objects` |
+| カットによる読込と補間の停止 | [Neighbors](../src/options.hpp#L145-L161)、[interpolate](../src/scene.hpp#L250-L267)、[render](../src/main.mm#L207-L236) | `test_cut_stops_neighbor_reads`、`test_shutter_cut` |
+| 投影と出力画素の位置 | [pose](../src/renderer.metal#L27-L35)、[trace](../src/renderer.metal#L298-L344)、[finish](../src/renderer.metal#L421-L455) | [投影の数値比較](adr/experiments/20261220-0514/gate.py)、`test_shifted_portrait`、`test_projection_and_resume` |
 | 夜の照明の指定、灯りの数と位置 | [parse](../src/options.hpp#L61-L143)、[bounding_spheres / find_lights](../src/scene.hpp#L165-L242) | `test_lighting_option`、`test_night_lamp_limit`（GPU 起動前の拒否を含む）、`tests/core.cpp` の `lamps` |
-| 夜の描画と既定出力の不変 | [illuminationNight](../src/renderer.metal#L191-L287) | `test_night_lighting`、`test_night_without_lamps`、`test_night_lamp_with_hollow_center` |
-| 上書きの防止、再開、同時保存 | [skip_output / save_png](../src/image.hpp#L14-L77)、[run](../src/main.mm#L164-L212) | `test_collision`、`test_projection_and_resume`、`test_concurrent_resume` |
+| 夜の描画、ブルーム、既定出力の不変 | [illuminationNight](../src/renderer.metal#L191-L296)、[ブルーム](../src/renderer.metal#L345-L420)、[encode_bloom](../src/main.mm#L64-L92) | `test_night_lighting`、`test_night_bloom`、`test_night_without_lamps`、`test_night_lamp_with_hollow_center` |
+| 上書きの防止、再開、同時保存 | [skip_output / save_png](../src/image.hpp#L14-L77)、[run](../src/main.mm#L239-L287) | `test_collision`、`test_projection_and_resume`、`test_concurrent_resume` |
 | 作例の再出力とリンク拒否 | [Scene / write_once](../examples/scene.py#L48-L103) | `test_export_and_links`、`test_incomplete_object_leaves_export_intact` |
 
 投影テストは作例の赤い正方形の重心を各軸 1 画素の許容差で調べる。
