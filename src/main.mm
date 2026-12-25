@@ -176,21 +176,25 @@ void run(const Options &opt) {
             }
             auto start = std::chrono::steady_clock::now();
             Frame frame = read_frame(opt.scene, i).value();
+            std::optional<Mesh> mesh;
             if (frame.key != key) {
-                auto mesh = read_mesh(opt.scene, frame);
-                required = mesh.required_objects;
-                bounds = mesh.bounds;
+                mesh = read_mesh(opt.scene, frame);
+                required = mesh->required_objects;
+                bounds = mesh->bounds;
+            }
+            require(frame.objects.size() >= required, "too few objects for mesh " + frame.key);
+            // Lamps are checked on every frame, and before the GPU starts.
+            find_lights(frame, bounds, opt.night);
+            if (mesh) {
                 key = frame.key;
                 if (!opt.check) {
                     if (!gpu) {
                         gpu = std::make_unique<Renderer>(opt);
                         fs::create_directories(opt.output);
                     }
-                    gpu->set_mesh(mesh);
+                    gpu->set_mesh(*mesh);
                 }
             }
-            require(frame.objects.size() >= required, "too few objects for mesh " + key);
-            find_lights(frame, bounds, opt.night); // reject too many lamps before the GPU starts
             Neighbors neighbors(opt, i, frame);
             if (opt.check) {
                 std::cout << "valid " << name << " " << key << " (" << frame.objects.size()

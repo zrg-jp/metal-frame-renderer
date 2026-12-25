@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -162,7 +163,7 @@ inline std::optional<Frame> read_frame(const fs::path &dir, int index, bool opti
 }
 
 inline std::vector<Vec> bounding_spheres(const std::vector<Vertex> &vertices, size_t objects) {
-    constexpr float big = 1e30f;
+    constexpr float big = std::numeric_limits<float>::infinity();
     std::vector<Vec> lo(objects, {big, big, big, 0}), hi(objects, {-big, -big, -big, 0});
     for (const auto &v : vertices)
         for (int k = 0; k < 3; ++k) {
@@ -174,7 +175,7 @@ inline std::vector<Vec> bounding_spheres(const std::vector<Vertex> &vertices, si
     for (size_t i = 0; i < objects; ++i)
         if (lo[i][0] <= hi[i][0])
             for (int k = 0; k < 3; ++k)
-                spheres[i][k] = (lo[i][k] + hi[i][k]) / 2;
+                spheres[i][k] = lo[i][k] * .5f + hi[i][k] * .5f;
     for (const auto &v : vertices) {
         auto &s = spheres[size_t(v.p[3])];
         float d2 = 0;

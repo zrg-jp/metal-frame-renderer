@@ -45,6 +45,11 @@ static void settings() {
 static void lighting() {
     expect(!options({"mfr", "--lighting", "studio", "s", "o", "0"}).night, "studio lighting");
     expect(options({"mfr", "--lighting", "night", "s", "o", "0"}).night, "night lighting");
+    // The last --lighting wins.
+    expect(!options({"mfr", "--lighting", "night", "--lighting", "studio", "s", "o", "0"}).night,
+           "a later studio overrides night");
+    expect(options({"mfr", "--lighting", "studio", "--lighting", "night", "s", "o", "0"}).night,
+           "a later night overrides studio");
     for (const char *bad : {"Night", "", "day", "night,studio"}) {
         bool rejected = false;
         try {
@@ -130,6 +135,8 @@ static void lamps() {
     obj.albedo = {1, .5f, .25f, .3f};
     obj.surface = {0, 0, .49f, 1};
     expect(find_lights(frame, bounds, true).info[1] == 0, "dim emission is not a lamp");
+    obj.surface[2] = .5f;
+    expect(find_lights(frame, bounds, true).info[1] == 1, "emission of exactly 0.5 is a lamp");
     obj.surface[2] = 2;
     expect(find_lights(frame, bounds, false).info == std::array<uint32_t, 4>{},
            "studio lighting has no lamps");
@@ -140,12 +147,23 @@ static void lamps() {
     expect(lights.position[0] == Vec{1, 4, 3, 2}, "lamp center and radius follow the pose");
     expect(lights.color[0] == Vec{2, 1, .5f, 0}, "lamp color is albedo times emission");
 
+    // Columns of length 1, 3 and 2 in any order: the radius grows by the longest one.
+    obj.transform = {Vec{1, 0, 0, 0}, Vec{0, 3, 0, 0}, Vec{0, 0, 2, 0}};
+    expect(find_lights(frame, bounds, true).position[0] == Vec{1, 0, 0, 3},
+           "radius follows the longest column of a non-uniform scale");
+    obj.transform = {Vec{0, 0, 2, 0}, Vec{3, 0, 0, 0}, Vec{0, 1, 0, 0}};
+    expect(find_lights(frame, bounds, true).position[0] == Vec{0, 3, 0, 3},
+           "a scale that is not on the diagonal is measured per column");
+
     for (int i = 0; i < 3; ++i)
         frame.objects.push_back(frame.objects[0]);
     bounds.assign(4, Vec{0, 0, 0, 1});
     expect(find_lights(frame, bounds, true).info[1] == 4, "four lamps are allowed");
+    // An emitter without triangles is not a lamp and does not count toward the limit.
     frame.objects.push_back(frame.objects[0]);
-    bounds.push_back(Vec{0, 0, 0, 1});
+    bounds.push_back(Vec{0, 0, 0, -1});
+    expect(find_lights(frame, bounds, true).info[1] == 4, "an emitter without geometry is skipped");
+    bounds.back() = Vec{0, 0, 0, 1};
     bool rejected = false;
     try {
         find_lights(frame, bounds, true);

@@ -13,6 +13,7 @@ PROGRAM = ROOT / "build/mfr"
 CORE_PROGRAM = ROOT / "build/test-core"
 sys.path.insert(0, str(ROOT / "examples"))
 from scene import Scene, look_at, material, pose
+from orrery import ring
 
 
 def card():
@@ -191,6 +192,14 @@ class Inputs(Fixture):
                     self.assertEqual(process.returncode, 0 if ok else 1, process.stderr)
                     if not ok:
                         self.assertIn("at most 4 lamps", process.stderr)
+            if not valid:
+                # A real render rejects the scene before it starts the GPU or makes the output.
+                out = self.path / f"lamps{count}-out"
+                process = subprocess.run([PROGRAM, "--lighting", "night", path, out, "0"],
+                                         text=True, capture_output=True, timeout=60)
+                self.assertEqual(process.returncode, 1, process.stderr)
+                self.assertIn("at most 4 lamps", process.stderr)
+                self.assertFalse(out.exists())
 
     def test_option_order_and_literal_paths(self):
         self.assertIn("START:STOP", self.invoke("--size", "80x60", "--help", "scene"))
@@ -484,6 +493,38 @@ class Rendering(Fixture):
         self.assertGreater(dial[0], dial[2] + 15)
         # Away from the lamp, the ground stays darker than the dial.
         self.assertLess(sum(mean(night, 20, 60, 90, 104)), sum(dial))
+
+    def test_night_without_lamps(self):
+        # With no emissive object, night lighting still draws the sky and the dim ambient scene.
+        self.invoke("--size", "96x96", "--samples", 16, "--lighting", "night",
+                    self.path, self.output, 0)
+        rows = list(pixels(self.output / "0000.png", 96, 96))
+        self.assertTrue(all(p[3] == 255 for p in rows))
+        sky, card = rows[93 * 96 + 93], rows[48 * 96 + 48]
+        self.assertLess(max(sky[:3]), 80)
+        self.assertGreater(sky[2], sky[0])
+        # The red card is visible against the sky but stays dark.
+        self.assertGreater(card[0], card[1] + 3)
+        self.assertLess(max(card[:3]), 100)
+
+    def test_night_lamp_with_hollow_center(self):
+        # A ring is a non-convex lamp whose bounding-sphere center lies in its hole. A surface
+        # through that center must not turn the lamp's falloff into NaN or speckle.
+        quad = [(-3, -3), (3, -3), (3, 3), (-3, -3), (3, 3), (-3, 3)]
+        scene = Scene("hollow")
+        scene.add([((x, y, 0), (0, 0, 1)) for x, y in quad], material("D0D0D0", .8, 0, 0),
+                  lambda t: pose())
+        scene.add(ring(1, .08), material("FFC080", .3, 0, 0, 3), lambda t: pose())
+        scene.save(self.path / "hollow", lambda t: look_at((0, -3, 3), (0, 0, 0), 50, 36))
+        self.invoke("--size", "96x96", "--samples", 32, "--lighting", "night",
+                    self.path / "hollow", self.output, 0)
+        rows = list(pixels(self.output / "0000.png", 96, 96))
+        self.assertTrue(all(p[3] == 255 for p in rows))
+        # No black or white speckle anywhere.
+        self.assertGreater(min(sum(p[:3]) for p in rows), 100)
+        center = [sum(rows[y * 96 + x][:3]) for y in range(44, 52) for x in range(44, 52)]
+        mean = sum(center) / len(center)
+        self.assertLess(max(abs(c - mean) for c in center), .1 * mean)
 
     def test_concurrent_resume(self):
         args = ("--resume", "--size", "320x180", self.path, self.output, 0)

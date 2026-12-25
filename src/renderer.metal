@@ -192,7 +192,8 @@ float3 illumination(primitive_acceleration_structure accel, const device State *
 // Each lamp is a sphere (center, radius in position) that radiates color.
 float3 nightSky(float3 d, float rough) {
     float3 radiance = float3(.022f, .032f, .065f) + .05f * max(d.z, 0.f) * float3(.3f, .45f, 1.f);
-    // A faint cool strip high on the left keeps rim silhouettes from vanishing.
+    // A faint cool strip in a fixed world direction keeps rim silhouettes from vanishing. It stays
+    // in the world frame, so it is high on the left only for the default camera pose.
     float blur = .02f + rough * rough * 1.4f;
     float power = 1.f / (1.f + rough * rough * 8);
     float3 a = safeUnit(float3(-.45f, -.6f, .66f));
@@ -202,11 +203,14 @@ float3 nightSky(float3 d, float rough) {
     float strip = smoothstep(.25f, .65f, dot(d, a)) * (1.f - smoothstep(-blur, blur, max(q.x, q.y)));
     return radiance + power * float3(.35f, .5f, 1.f) * strip;
 }
+// `lit` is 0 or 1 (occluded or not). The cosine of the incidence angle is applied only here, so
+// direct light and its mirror image in shadeReflectionNight() agree. safeUnit() keeps the point
+// at the center of a non-convex lamp's bounding sphere (d2 == 0) from becoming 0 * inf = NaN.
 float3 lampPower(constant Lights &lights, uint i, float3 P, float3 n, float lit) {
     float3 v = lights.position[i].xyz - P;
     float d2 = dot(v, v), r = lights.position[i].w;
-    return lights.color[i].rgb * (2.2f * lit * saturate(dot(n, v * rsqrt(d2))) /
-                                  (max(d2 - r * r * .5f, 0.f) + .3f));
+    return lights.color[i].rgb *
+           (2.2f * lit * saturate(dot(n, safeUnit(v))) / (max(d2 - r * r * .5f, 0.f) + .3f));
 }
 float3 shadeReflectionNight(Hit hit, State m, float3 incoming, constant Lights &lights) {
     float3 base = m.albedo.rgb;
@@ -236,15 +240,20 @@ float3 illuminationNight(primitive_acceleration_structure accel, const device St
         float3 C = lights.position[i].xyz;
         float r = lights.position[i].w;
         float3 toC = safeUnit(C - P);
-        float2 dk = .9f * disk((i & 1) ? rnd.zw : rnd.xy);
+        // The third and fourth lamps reuse the two random pairs, so shift them to decorrelate shadows.
+        float2 u = (i & 1) ? rnd.zw : rnd.xy;
+        float2 dk = .9f * disk(i >= 2 ? fract(u.yx + .5f) : u);
         float3 sp = C + r * safeUnit(-toC * sqrt(max(1.f - dot(dk, dk), .01f)) + localV(toC, dk));
         float3 toS = safeUnit(sp - P);
-        float lit = saturate(dot(N, toC) * .94f + .02f);
-        if (lit > 0 && blocked(accel, P, toS, max(length(sp - P) - .03f, .01f)))
+        // Back-facing lamps get no shadow ray. The ray stops short of the lamp's cap.
+        float lit = dot(N, toC) > 0 ? 1.f : 0.f;
+        float dist = length(sp - P);
+        if (lit > 0 && blocked(accel, P, toS, dist - min(.03f, dist * .1f)))
             lit = 0;
         key += lampPower(lights, i, P, N, lit);
         // The glossy highlight of a lamp on surfaces too rough for the traced bounce.
-        glint += lights.color[i].rgb * (lit > 0 ? pow(saturate(dot(R, toS)), 2.2f / blur) : 0.f);
+        if (rough >= .49f && lit > 0)
+            glint += lights.color[i].rgb * pow(saturate(dot(R, toS)), 2.2f / blur);
     }
     float3 A = localV(N, disk(rndB.xy)) + N * sqrt(1 - rndB.y);
     Hit occ = nearest(accel, verts, P, A, 2.31f);
