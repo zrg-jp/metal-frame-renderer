@@ -265,4 +265,110 @@ inline Frame interpolate(const Frame &a, const Frame &b, float t) {
     }
     return out;
 }
+
+// Splitting limit for refine_long_triangles(): a 160th of the mesh diagonal, but never below 16
+// times the median longest edge, so that a mesh of uniformly sized triangles is left alone.
+// The 1/160 was chosen by measurement (see ADR-20261226-0030): ray traversal time over the
+// orrery scene is flat from 1/152 to 1/168 and about 5 % slower at 1/128 and 1/192.
+inline float long_triangle_limit(const std::vector<Vertex> &vertices) {
+    auto edge = [](const Vertex &a, const Vertex &b) {
+        float d2 = 0;
+        for (int k = 0; k < 3; ++k)
+            d2 += (a.p[k] - b.p[k]) * (a.p[k] - b.p[k]);
+        return std::sqrt(d2);
+    };
+    constexpr float big = std::numeric_limits<float>::infinity();
+    std::array<float, 3> lo{big, big, big}, hi{-big, -big, -big};
+    std::vector<float> longest;
+    for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+        longest.push_back(std::max({edge(vertices[i], vertices[i + 1]),
+                                    edge(vertices[i + 1], vertices[i + 2]),
+                                    edge(vertices[i + 2], vertices[i])}));
+        for (size_t j = i; j < i + 3; ++j)
+            for (int k = 0; k < 3; ++k) {
+                lo[k] = std::min(lo[k], vertices[j].p[k]);
+                hi[k] = std::max(hi[k], vertices[j].p[k]);
+            }
+    }
+    if (longest.empty())
+        return big;
+    std::nth_element(longest.begin(), longest.begin() + longest.size() / 2, longest.end());
+    float diagonal = std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) +
+                               (hi[2] - lo[2]) * (hi[2] - lo[2]));
+    return std::max(diagonal / 160, 16 * longest[longest.size() / 2]);
+}
+
+// Long thin triangles, such as the fan of a large disk, have bounding boxes that cover most of
+// the scene and make the acceleration structure slow to traverse. Split every triangle whose
+// longest edge exceeds `limit` at the midpoint of that edge, repeatedly. The surface is
+// unchanged. Only an edge's length decides whether it is split, and midpoints are computed
+// symmetrically, so triangles that share an edge split it at the same point (no T-junctions).
+// Positions and normals interpolate linearly. The result is the input if it would grow past
+// eight times its size, or if `limit` is not a positive finite number.
+inline std::vector<Vertex> refine_long_triangles(const std::vector<Vertex> &in, float limit) {
+    if (!(limit > 0) || !std::isfinite(limit))
+        return in;
+    auto edge = [](const Vertex &a, const Vertex &b) {
+        float d2 = 0;
+        for (int k = 0; k < 3; ++k)
+            d2 += (a.p[k] - b.p[k]) * (a.p[k] - b.p[k]);
+        return std::sqrt(d2);
+    };
+    auto midpoint = [](const Vertex &a, const Vertex &b) {
+        Vertex m = a;
+        for (int k = 0; k < 3; ++k) {
+            m.p[k] = (a.p[k] + b.p[k]) * .5f;
+            m.n[k] = (a.n[k] + b.n[k]) * .5f;
+        }
+        // Opposite normals cancel out; keep one so that the result is never a zero vector.
+        if (m.n[0] * m.n[0] + m.n[1] * m.n[1] + m.n[2] * m.n[2] < 1e-12f)
+            m.n = a.n;
+        return m;
+    };
+    std::vector<Vertex> out;
+    out.reserve(in.size());
+    std::vector<std::array<Vertex, 3>> pending;
+    for (size_t i = 0; i + 2 < in.size(); i += 3) {
+        pending.push_back({in[i], in[i + 1], in[i + 2]});
+        while (!pending.empty()) {
+            auto [a, b, c] = pending.back();
+            pending.pop_back();
+            float ab = edge(a, b), bc = edge(b, c), ca = edge(c, a);
+            float longest = std::max({ab, bc, ca});
+            if (!(longest > limit)) {
+                out.insert(out.end(), {a, b, c});
+                continue;
+            }
+            // Splitting turns one triangle into two. Give up before the mesh passes 8x, counting
+            // the triangles still unprocessed in `in` as well.
+            if (out.size() + 3 * (pending.size() + 2) + (in.size() - i - 3) > 8 * in.size())
+                return in;
+            // The split edge is (p, q).
+            Vertex p = a, q = b;
+            if (longest != ab) {
+                if (longest == bc)
+                    p = b, q = c;
+                else
+                    p = c, q = a;
+            }
+            auto m = midpoint(p, q);
+            // If rounding stops the halves from getting shorter, splitting never ends.
+            if (edge(p, m) >= longest || edge(m, q) >= longest) {
+                out.insert(out.end(), {a, b, c});
+                continue;
+            }
+            if (longest == ab) {
+                pending.push_back({m, b, c});
+                pending.push_back({a, m, c});
+            } else if (longest == bc) {
+                pending.push_back({a, m, c});
+                pending.push_back({a, b, m});
+            } else {
+                pending.push_back({m, b, c});
+                pending.push_back({a, b, m});
+            }
+        }
+    }
+    return out;
+}
 } // namespace mfr

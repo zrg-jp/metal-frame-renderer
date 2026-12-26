@@ -568,6 +568,24 @@ class Rendering(Fixture):
         self.assertEqual(list(self.output.iterdir()), [self.output / "0000.png"])
         self.assertEqual(self.invoke(*args), "skip 0000\n")
 
+    def test_sample_batches(self):
+        # Each case renders the same total number of samples two ways. Zero shutter
+        # keeps the scene fixed, so only the order of floating-point additions may differ.
+        # 64, 96 and 128 per exposure take the parallel path; 70 is 64 or more but not
+        # a multiple of 32, so it keeps the serial path.
+        args = ("--size", "123x69", "--shutter", 0)
+        cases = (((32, 4), (64, 2)), ((32, 4), (128, 1)), ((32, 3), (96, 1)), ((35, 2), (70, 1)))
+        for (rs, re), (samples, exposures) in cases:
+            with self.subTest(samples=samples, exposures=exposures):
+                ref = self.path / f"ref{samples}x{exposures}"
+                out = self.path / f"out{samples}x{exposures}"
+                self.invoke(*args, "--samples", rs, "--exposures", re, self.path, ref, 0)
+                self.invoke(*args, "--samples", samples, "--exposures", exposures, self.path, out, 0)
+                reference = list(pixels(ref / "0000.png", 123, 69))
+                result = pixels(out / "0000.png", 123, 69)
+                diff = (abs(x - y) for p, q in zip(reference, result) for x, y in zip(p, q))
+                self.assertLessEqual(max(diff), 1)
+
     def test_shutter_cut(self):
         args = ("--size", "160x90", "--samples", 8, "--exposures", 2, self.path)
         self.invoke("--shutter", 1, *args, self.output, 0)

@@ -189,8 +189,13 @@ F 値が正なら、半径 `0.0005 × 焦点距離(mm) / F値` の円盤上に�
    実行ファイルに埋め込んだシェーダーをコンパイルする。CPU 描画への切り替えはない。
 2. 露光ごとに頂点と法線を変換し、その姿勢でレイ交差判定用の加速構造を構築する。
    メッシュを再利用していても、加速構造の内容は露光ごとに作り直す。
+   メッシュを読み込む時に、最長辺が長すぎる三角形（既定では全体の対角線の 1/160 と、最長辺の中央値の 16 倍の大きい方を超えるもの）を
+   最長辺の中点で繰り返し二分する。形状は変わらず、辺の長さだけで分割を決めるので、辺を共有する三角形は同じ点で分割される。
+   巨大な円盤の扇形が加速構造の探索を遅くするのを防ぐ。[ADR-20261226-0030](adr/20261226-0030-long-triangle-split.md)
 3. 各画素で `samples × exposures` 個のカメラサンプルを使う。露光ごとにサンプル列の別の部分を使い、
    色、法線、深度を平均する。シャッター 0 でも指定した露光回数だけ計算する。
+   SIMD 幅が 32 で、1 露光あたり 64 以上で 32 の倍数のサンプル数（上限 128 のため 64・96・128）のときは、1 画素を 32 スレッドで分担する。
+   サンプル列は同じで、加算順による丸めの差が生じる。[ADR-20261226-0042](adr/20261226-0042-parallel-samples.md)
 4. 全露光後にハイライトを圧縮し、色・法線・深度の差を使って 7×7 画素の範囲で平滑化する。
    sRGB 変換、彩度と粒状感の調整を経て、各成分 8 ビット、アルファ 255 の RGBA を得る。
    GPU の正常完了を待ってから PNG を書き出す。
@@ -279,12 +284,12 @@ F 値が正なら、半径 `0.0005 × 焦点距離(mm) / F値` の円盤上に�
 | 確認する性質 | 実装の入口 | 代表的な検査 |
 | --- | --- | --- |
 | 選択順、重複、オプションの位置 | [parse](../src/options.hpp#L61-L143) | `test_selection`、`test_options`、`test_option_order_and_literal_paths` |
-| 状態、三角形、再利用時の物体数 | [read_frame / read_mesh](../src/scene.hpp#L117-L210)、[run](../src/main.mm#L239-L287) | `test_state_fields`、`test_geometry`、`test_cached_geometry_requires_enough_objects` |
-| カットによる読込と補間の停止 | [Neighbors](../src/options.hpp#L145-L161)、[interpolate](../src/scene.hpp#L250-L267)、[render](../src/main.mm#L207-L236) | `test_cut_stops_neighbor_reads`、`test_shutter_cut` |
-| 投影と出力画素の位置 | [pose](../src/renderer.metal#L27-L35)、[trace](../src/renderer.metal#L298-L344)、[finish](../src/renderer.metal#L421-L455) | [投影の数値比較](adr/experiments/20261220-0514/gate.py)、`test_shifted_portrait`、`test_projection_and_resume` |
+| 状態、三角形、再利用時の物体数 | [read_frame / read_mesh](../src/scene.hpp#L117-L210)、[run](../src/main.mm#L254-L302) | `test_state_fields`、`test_geometry`、`test_cached_geometry_requires_enough_objects` |
+| カットによる読込と補間の停止 | [Neighbors](../src/options.hpp#L145-L161)、[interpolate](../src/scene.hpp#L250-L267)、[render](../src/main.mm#L222-L251) | `test_cut_stops_neighbor_reads`、`test_shutter_cut` |
+| 投影と出力画素の位置 | [pose](../src/renderer.metal#L27-L35)、[trace](../src/renderer.metal#L298-L355)、[finish](../src/renderer.metal#L432-L466) | [投影の数値比較](adr/experiments/20261220-0514/gate.py)、`test_shifted_portrait`、`test_projection_and_resume`、`test_sample_batches` |
 | 夜の照明の指定、灯りの数と位置 | [parse](../src/options.hpp#L61-L143)、[bounding_spheres / find_lights](../src/scene.hpp#L165-L242) | `test_lighting_option`、`test_night_lamp_limit`（GPU 起動前の拒否を含む）、`tests/core.cpp` の `lamps` |
-| 夜の描画、ブルーム、既定出力の不変 | [illuminationNight](../src/renderer.metal#L191-L296)、[ブルーム](../src/renderer.metal#L345-L420)、[encode_bloom](../src/main.mm#L64-L92) | `test_night_lighting`、`test_night_bloom`、`test_night_without_lamps`、`test_night_lamp_with_hollow_center` |
-| 上書きの防止、再開、同時保存 | [skip_output / save_png](../src/image.hpp#L14-L77)、[run](../src/main.mm#L239-L287) | `test_collision`、`test_projection_and_resume`、`test_concurrent_resume` |
+| 夜の描画、ブルーム、既定出力の不変 | [illuminationNight](../src/renderer.metal#L191-L296)、[ブルーム](../src/renderer.metal#L356-L431)、[encode_bloom](../src/main.mm#L64-L92) | `test_night_lighting`、`test_night_bloom`、`test_night_without_lamps`、`test_night_lamp_with_hollow_center` |
+| 上書きの防止、再開、同時保存 | [skip_output / save_png](../src/image.hpp#L14-L77)、[run](../src/main.mm#L254-L302) | `test_collision`、`test_projection_and_resume`、`test_concurrent_resume` |
 | 作例の再出力とリンク拒否 | [Scene / write_once](../examples/scene.py#L48-L103) | `test_export_and_links`、`test_incomplete_object_leaves_export_intact` |
 
 投影テストは作例の赤い正方形の重心を各軸 1 画素の許容差で調べる。

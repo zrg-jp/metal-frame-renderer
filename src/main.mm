@@ -124,7 +124,16 @@ class Renderer {
         [pass setBuffer:guides offset:0 atIndex:5];
         auto lights = find_lights(frame, bounds, options.night);
         [pass setBytes:&lights length:sizeof(lights) atIndex:6];
-        dispatch(pass);
+        // ADR-20261226-0042. The grid depth spans the samples of one
+        // pixel. Only use a full SIMD group when each lane can trace
+        // at least two samples and all lanes have equal work.
+        if (trace.threadExecutionWidth == 32 && options.samples >= 64 && options.samples % 32 == 0) {
+            [pass dispatchThreads:MTLSizeMake(options.width, options.height, 32)
+                threadsPerThreadgroup:MTLSizeMake(1, 1, 32)];
+            [pass endEncoding];
+        } else {
+            dispatch(pass);
+        }
     }
 
   public:
@@ -186,10 +195,12 @@ class Renderer {
     }
     // Reuse the triangle stream, acceleration structure and scratch space for a shot.
     void set_mesh(const Mesh &mesh) {
-        vertex_count = mesh.vertices.size();
+        // Splitting long triangles only helps ray traversal. Lamp bounds come from the original.
+        auto triangles = refine_long_triangles(mesh.vertices, long_triangle_limit(mesh.vertices));
+        vertex_count = triangles.size();
         bounds = mesh.bounds;
         size_t bytes = vertex_count * sizeof(Vertex);
-        source = upload(mesh.vertices.data(), bytes);
+        source = upload(triangles.data(), bytes);
         vertices = allocate(bytes);
         auto geometry = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
         geometry.vertexBuffer = vertices;
@@ -199,6 +210,10 @@ class Renderer {
         geometry.opaque = YES;
         descriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
         descriptor.geometryDescriptors = @[ geometry ];
+#if defined(__MAC_26_0)
+        if (@available(macOS 26.0, *))
+            descriptor.usage = MTLAccelerationStructureUsagePreferFastIntersection;
+#endif
         auto sizes = [device accelerationStructureSizesWithDescriptor:descriptor];
         scratch = allocate(std::max<NSUInteger>(sizes.buildScratchBufferSize, 1));
         accel = [device newAccelerationStructureWithSize:sizes.accelerationStructureSize];

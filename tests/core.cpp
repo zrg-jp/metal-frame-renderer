@@ -174,6 +174,92 @@ static void lamps() {
     expect(find_lights(frame, bounds, false).info[1] == 0, "studio lighting ignores emission");
 }
 
+// Splitting long triangles must keep the surface and leave no T-junctions.
+static void refinement() {
+    auto vertex = [](float x, float y, float z, float id = 0) {
+        return Vertex{{x, y, z, id}, {0, 0, 1, 0}};
+    };
+    // Two long wedges that share the edge from (0, 0) to (8, 1), and a small triangle.
+    std::vector<Vertex> mesh = {vertex(0, 0, 0), vertex(8, 1, 0), vertex(8, 0, 0),
+                                vertex(0, 0, 0), vertex(8, 2, 0), vertex(8, 1, 0),
+                                vertex(0, 0, 1, 3), vertex(.1f, 0, 1, 3), vertex(0, .1f, 1, 3)};
+    auto area = [](const std::vector<Vertex> &v, size_t from, size_t to) {
+        double sum = 0;
+        for (size_t i = from; i + 2 < to; i += 3) {
+            double ux = v[i + 1].p[0] - v[i].p[0], uy = v[i + 1].p[1] - v[i].p[1];
+            double wx = v[i + 2].p[0] - v[i].p[0], wy = v[i + 2].p[1] - v[i].p[1];
+            sum += std::abs(ux * wy - uy * wx) / 2;
+        }
+        return sum;
+    };
+    auto out = refine_long_triangles(mesh, 4.f);
+    expect(out.size() > mesh.size() && out.size() % 3 == 0, "long triangles are split");
+    // The small triangle is passed through untouched and comes last of its own pieces.
+    expect(std::equal(out.end() - 3, out.end(), mesh.end() - 3,
+                      [](const Vertex &a, const Vertex &b) { return a.p == b.p && a.n == b.n; }),
+           "a short triangle is not split");
+    expect(std::abs(area(out, 0, out.size() - 3) - 8) < 1e-4, "the split keeps the area");
+    for (size_t i = 0; i + 2 < out.size() - 3; i += 3) {
+        for (size_t k = 0; k < 3; ++k) {
+            const auto &a = out[i + k], &b = out[i + (k + 1) % 3];
+            float d2 = 0;
+            for (int j = 0; j < 3; ++j)
+                d2 += (a.p[j] - b.p[j]) * (a.p[j] - b.p[j]);
+            expect(d2 <= 16.0016f, "every edge is within the limit");
+        }
+        expect(out[i].p[3] == 0 && out[i].n == Vec{0, 0, 1, 0}, "object index and normal survive");
+    }
+    // No vertex lies strictly inside the edge of another triangle.
+    for (size_t i = 0; i + 2 < out.size(); i += 3)
+        for (size_t k = 0; k < 3; ++k) {
+            const auto &a = out[i + k], &b = out[i + (k + 1) % 3];
+            double ex = b.p[0] - a.p[0], ey = b.p[1] - a.p[1], ez = b.p[2] - a.p[2];
+            double len2 = ex * ex + ey * ey + ez * ez;
+            for (const auto &w : out) {
+                double wx = w.p[0] - a.p[0], wy = w.p[1] - a.p[1], wz = w.p[2] - a.p[2];
+                double t = (wx * ex + wy * ey + wz * ez) / len2;
+                double dx = wx - t * ex, dy = wy - t * ey, dz = wz - t * ez;
+                bool inside = t > 1e-4 && t < 1 - 1e-4 && dx * dx + dy * dy + dz * dz < 1e-10;
+                expect(!inside, "a split edge is split on both sides");
+            }
+        }
+    // Uniform triangles are not split by the default limit. A single large one among
+    // small triangles is.
+    std::vector<Vertex> fine;
+    for (int i = 0; i < 64; ++i)
+        fine.insert(fine.end(), {vertex(i * .1f, 0, 0), vertex(i * .1f + .1f, 0, 0), vertex(i * .1f, .1f, 0)});
+    const auto uniform = fine;
+    for (int i = 0; i < 4; ++i)
+        fine.insert(fine.end(), uniform.begin(), uniform.end());
+    expect(refine_long_triangles(fine, long_triangle_limit(fine)).size() == fine.size(),
+           "uniform meshes are unchanged");
+    fine.insert(fine.end(), {vertex(0, 0, 0), vertex(30, 0, 0), vertex(0, 30, 0)});
+    expect(refine_long_triangles(fine, long_triangle_limit(fine)).size() > fine.size(),
+           "a very large triangle is split");
+
+    // Inputs that cannot be refined come back unchanged.
+    const std::vector<Vertex> none;
+    expect(refine_long_triangles(none, 1.f).empty(), "an empty mesh stays empty");
+    const float inf = std::numeric_limits<float>::infinity();
+    for (float bad : {0.f, -1.f, std::numeric_limits<float>::quiet_NaN(), inf})
+        expect(refine_long_triangles(mesh, bad).size() == mesh.size(), "a bad limit leaves the mesh alone");
+    // A tiny limit would need far more than 8x the triangles: the original comes back.
+    auto same = refine_long_triangles(mesh, 1e-3f);
+    expect(same.size() == mesh.size() && std::equal(same.begin(), same.end(), mesh.begin(),
+                                                    [](const Vertex &a, const Vertex &b) {
+                                                        return a.p == b.p && a.n == b.n;
+                                                    }),
+           "past 8x the mesh is returned as it was");
+
+    // Opposite normals at the ends of an edge must not produce a zero normal.
+    std::vector<Vertex> flip = {vertex(0, 0, 0), vertex(8, 0, 0), vertex(0, 1, 0)};
+    flip[1].n = {0, 0, -1, 0};
+    for (const auto &v : refine_long_triangles(flip, 4.f)) {
+        float n2 = v.n[0] * v.n[0] + v.n[1] * v.n[1] + v.n[2] * v.n[2];
+        expect(n2 > .5f, "a midpoint normal is never zero");
+    }
+}
+
 int main(int argc, char **argv) {
     try {
         expect(argc == 2, "expected a scene directory from the test fixture");
@@ -181,6 +267,7 @@ int main(int argc, char **argv) {
         lighting();
         lamps();
         motion();
+        refinement();
         neighbors(argv[1]);
     } catch (const std::exception &error) {
         std::cerr << "Core test failed: " << error.what() << '\n';
