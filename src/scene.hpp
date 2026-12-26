@@ -339,16 +339,17 @@ inline std::vector<Vertex> refine_long_triangles(const std::vector<Vertex> &in, 
                 out.insert(out.end(), {a, b, c});
                 continue;
             }
-            // Splitting turns one triangle into two. Give up before the mesh passes 8x.
-            if (out.size() + 3 * (pending.size() + 2) > 8 * in.size())
+            // Splitting turns one triangle into two. Give up before the mesh passes 8x, counting
+            // the triangles still unprocessed in `in` as well.
+            if (out.size() + 3 * (pending.size() + 2) + (in.size() - i - 3) > 8 * in.size())
                 return in;
-            // The split edge is (p, q) and `r` is the opposite vertex.
-            Vertex p = a, q = b, r = c;
+            // The split edge is (p, q).
+            Vertex p = a, q = b;
             if (longest != ab) {
                 if (longest == bc)
-                    p = b, q = c, r = a;
+                    p = b, q = c;
                 else
-                    p = c, q = a, r = b;
+                    p = c, q = a;
             }
             auto m = midpoint(p, q);
             // If rounding stops the halves from getting shorter, splitting never ends.

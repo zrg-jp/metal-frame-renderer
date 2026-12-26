@@ -1,7 +1,7 @@
 # ADR-20261226-0030 — Splitting long triangles before building the acceleration structure
 
 - Date: 2026-12-26
-- Status: proposed
+- Status: accepted
 - Level: 3
 - Deciders: AI coding assistant
 
@@ -65,4 +65,4 @@ runs at 224 ms (day 960), 206 ms (night 960) and 310 ms (day 1080), 11 % to 12 %
 the 1/64 build, with the same image gate. The best divisor depends on the scene, so this is
 an empirical value for the orrery family only.
 
-Independent review has not been done yet, hence the proposed status.
+Independent review (web Gemini, round 2) found no blocking issues; the two minor findings (an unused variable and the 8x bound not counting unprocessed input triangles) were fixed.

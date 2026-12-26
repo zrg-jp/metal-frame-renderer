@@ -1,7 +1,7 @@
 # ADR-20261226-0042 — Parallel sample accumulation for large exposures
 
 - Date: 2026-12-26
-- Status: proposed
+- Status: accepted
 - Level: 3
 
 ## Criteria
@@ -46,4 +46,4 @@ limited to this scene family and device.
 
 For both frames at the three main settings, MAE stayed below 0.0001/255
 and PSNR above 91 dB against fc275c7. A diagnostic build found no
-non-finite color, normal or depth pixels. Independent review is pending.
+non-finite color, normal or depth pixels. Independent review (web Gemini, round 2) found no blocking issues.
