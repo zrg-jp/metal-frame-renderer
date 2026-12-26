@@ -266,8 +266,10 @@ inline Frame interpolate(const Frame &a, const Frame &b, float t) {
     return out;
 }
 
-// Splitting limit for refine_long_triangles(): a 64th of the mesh diagonal, but never below 32
+// Splitting limit for refine_long_triangles(): a 160th of the mesh diagonal, but never below 16
 // times the median longest edge, so that a mesh of uniformly sized triangles is left alone.
+// The 1/160 was chosen by measurement (see ADR-20261226-0030): ray traversal time over the
+// orrery scene is flat from 1/152 to 1/168 and about 5 % slower at 1/128 and 1/192.
 inline float long_triangle_limit(const std::vector<Vertex> &vertices) {
     auto edge = [](const Vertex &a, const Vertex &b) {
         float d2 = 0;
@@ -293,7 +295,7 @@ inline float long_triangle_limit(const std::vector<Vertex> &vertices) {
     std::nth_element(longest.begin(), longest.begin() + longest.size() / 2, longest.end());
     float diagonal = std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) +
                                (hi[2] - lo[2]) * (hi[2] - lo[2]));
-    return std::max(diagonal / 64, 32 * longest[longest.size() / 2]);
+    return std::max(diagonal / 160, 16 * longest[longest.size() / 2]);
 }
 
 // Long thin triangles, such as the fan of a large disk, have bounding boxes that cover most of

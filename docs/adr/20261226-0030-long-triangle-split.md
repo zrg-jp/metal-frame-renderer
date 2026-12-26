@@ -34,7 +34,7 @@ ray that passes near the center has to test many of them.
 
 Option 3. `refine_long_triangles()` splits any triangle whose longest edge is
 over a limit at that edge's midpoint, repeatedly. The limit is the larger of
-1/64 of the mesh diagonal and 32 times the median longest edge, so a mesh of
+1/160 of the mesh diagonal and 16 times the median longest edge, so a mesh of
 evenly sized triangles is not touched. Only an edge's length decides whether
 it is split, and midpoints are symmetric in their endpoints, so two triangles
 that share an edge split it at the same point. Positions and normals
@@ -54,5 +54,15 @@ the largest per-pixel difference is 6/255, MAE is below 0.0001 and PSNR is above
 `make test`, `make test-gpu` and the new `refinement` core test pass. This is one
 scene family on one GPU. A scene with long, strongly curved triangles would shade them
 slightly differently, because normals are normalized at the midpoints.
+
+Threshold tuning (Relay round 3): the first cut used 1/64 and 32 times. Sweeping the
+diagonal divisor on the orrery (day 960, n=7, interleaved against the 1/64 build) gave
+1/128 -6 %, 1/144 -10 %, 1/152 to 1/168 -11 %, 1/192 -7 % in GPU time. The extra gain
+at 1/144 and finer comes from the 672 triangles with a longest edge of about 1.2; the
+limit is flat across 1/152 to 1/168, so 1/160 was chosen. Beyond that the triangle count
+grows (293k at 1/160, 358k at 1/176) and the time rises again. With 1/160 the orrery
+runs at 224 ms (day 960), 206 ms (night 960) and 310 ms (day 1080), 11 % to 12 % under
+the 1/64 build, with the same image gate. The best divisor depends on the scene, so this is
+an empirical value for the orrery family only.
 
 Independent review has not been done yet, hence the proposed status.
