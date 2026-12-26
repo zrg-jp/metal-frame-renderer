@@ -236,6 +236,28 @@ static void refinement() {
     fine.insert(fine.end(), {vertex(0, 0, 0), vertex(30, 0, 0), vertex(0, 30, 0)});
     expect(refine_long_triangles(fine, long_triangle_limit(fine)).size() > fine.size(),
            "a very large triangle is split");
+
+    // Inputs that cannot be refined come back unchanged.
+    const std::vector<Vertex> none;
+    expect(refine_long_triangles(none, 1.f).empty(), "an empty mesh stays empty");
+    const float inf = std::numeric_limits<float>::infinity();
+    for (float bad : {0.f, -1.f, std::numeric_limits<float>::quiet_NaN(), inf})
+        expect(refine_long_triangles(mesh, bad).size() == mesh.size(), "a bad limit leaves the mesh alone");
+    // A tiny limit would need far more than 8x the triangles: the original comes back.
+    auto same = refine_long_triangles(mesh, 1e-3f);
+    expect(same.size() == mesh.size() && std::equal(same.begin(), same.end(), mesh.begin(),
+                                                    [](const Vertex &a, const Vertex &b) {
+                                                        return a.p == b.p && a.n == b.n;
+                                                    }),
+           "past 8x the mesh is returned as it was");
+
+    // Opposite normals at the ends of an edge must not produce a zero normal.
+    std::vector<Vertex> flip = {vertex(0, 0, 0), vertex(8, 0, 0), vertex(0, 1, 0)};
+    flip[1].n = {0, 0, -1, 0};
+    for (const auto &v : refine_long_triangles(flip, 4.f)) {
+        float n2 = v.n[0] * v.n[0] + v.n[1] * v.n[1] + v.n[2] * v.n[2];
+        expect(n2 > .5f, "a midpoint normal is never zero");
+    }
 }
 
 int main(int argc, char **argv) {

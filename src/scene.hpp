@@ -304,8 +304,10 @@ inline float long_triangle_limit(const std::vector<Vertex> &vertices) {
 // unchanged. Only an edge's length decides whether it is split, and midpoints are computed
 // symmetrically, so triangles that share an edge split it at the same point (no T-junctions).
 // Positions and normals interpolate linearly. The result is the input if it would grow past
-// eight times its size.
+// eight times its size, or if `limit` is not a positive finite number.
 inline std::vector<Vertex> refine_long_triangles(const std::vector<Vertex> &in, float limit) {
+    if (!(limit > 0) || !std::isfinite(limit))
+        return in;
     auto edge = [](const Vertex &a, const Vertex &b) {
         float d2 = 0;
         for (int k = 0; k < 3; ++k)
@@ -318,6 +320,9 @@ inline std::vector<Vertex> refine_long_triangles(const std::vector<Vertex> &in, 
             m.p[k] = (a.p[k] + b.p[k]) * .5f;
             m.n[k] = (a.n[k] + b.n[k]) * .5f;
         }
+        // Opposite normals cancel out; keep one so that the result is never a zero vector.
+        if (m.n[0] * m.n[0] + m.n[1] * m.n[1] + m.n[2] * m.n[2] < 1e-12f)
+            m.n = a.n;
         return m;
     };
     std::vector<Vertex> out;
@@ -332,18 +337,32 @@ inline std::vector<Vertex> refine_long_triangles(const std::vector<Vertex> &in, 
             float longest = std::max({ab, bc, ca});
             if (!(longest > limit)) {
                 out.insert(out.end(), {a, b, c});
-                if (out.size() > 8 * in.size())
-                    return in;
-            } else if (longest == ab) {
-                auto m = midpoint(a, b);
+                continue;
+            }
+            // Splitting turns one triangle into two. Give up before the mesh passes 8x.
+            if (out.size() + 3 * (pending.size() + 2) > 8 * in.size())
+                return in;
+            // The split edge is (p, q) and `r` is the opposite vertex.
+            Vertex p = a, q = b, r = c;
+            if (longest != ab) {
+                if (longest == bc)
+                    p = b, q = c, r = a;
+                else
+                    p = c, q = a, r = b;
+            }
+            auto m = midpoint(p, q);
+            // If rounding stops the halves from getting shorter, splitting never ends.
+            if (edge(p, m) >= longest || edge(m, q) >= longest) {
+                out.insert(out.end(), {a, b, c});
+                continue;
+            }
+            if (longest == ab) {
                 pending.push_back({m, b, c});
                 pending.push_back({a, m, c});
             } else if (longest == bc) {
-                auto m = midpoint(b, c);
                 pending.push_back({a, m, c});
                 pending.push_back({a, b, m});
             } else {
-                auto m = midpoint(c, a);
                 pending.push_back({m, b, c});
                 pending.push_back({a, b, m});
             }
